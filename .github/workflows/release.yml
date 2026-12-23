@@ -66,11 +66,19 @@ jobs:
           cat > release-notes.md <<'EOF'
           ## SensorInfo ${{ github.ref_name }}
 
+          新增 iOS 版本，支持传感器与定位采集、视频录制、本地数据和视频管理，以及简体中文和英语界面。Android 和 iOS 均支持视频预览、导出、分享和删除。
+
+          受 API 限制，iOS 暂不支持环境光、环境温度、周边 Wi-Fi 扫描及 GPS 卫星数量采集，后台采集也受系统限制。
+
           Android APK 可直接安装。
 
           iOS IPA 未签名，需自行签名后安装，具体步骤请参考所使用的签名工具说明。
 
           ---
+
+          Adds an iOS version with sensor and location collection, video recording, local data and video management, and Simplified Chinese and English interface support. Both Android and iOS support video preview, export, sharing, and deletion.
+
+          Due to API limits, iOS does not currently support ambient light or temperature collection, nearby Wi-Fi scanning, or GPS satellite counts. Background recording is also subject to system limits.
 
           The Android APK can be installed directly.
 
