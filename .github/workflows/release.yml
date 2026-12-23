@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build Android release APK
+        run: ./gradlew assembleRelease
+      - name: Prepare Android asset
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/SensorInfo-${GITHUB_REF_NAME}-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: dist/SensorInfo-${{ github.ref_name }}-android.apk
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test TSV and attitude
+        run: swift test --package-path ios --scratch-path "$RUNNER_TEMP/sensorinfo-release-swift"
+      - name: Build unsigned iOS device app
+        run: >-
+          xcodebuild -project ios/SensorInfo.xcodeproj -scheme SensorInfo
+          -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'
+          -derivedDataPath "$RUNNER_TEMP/sensorinfo-release-ios"
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package unsigned iOS IPA
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-payload/Payload" dist
+          cp -R "$RUNNER_TEMP/sensorinfo-release-ios/Build/Products/Release-iphoneos/SensorInfo.app" "$RUNNER_TEMP/ios-payload/Payload/"
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/ios-payload/Payload" "dist/SensorInfo-${GITHUB_REF_NAME}-ios-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-release
+          path: dist/SensorInfo-${{ github.ref_name }}-ios-unsigned.ipa
+
+  release:
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          ## SensorInfo ${{ github.ref_name }}
+
+          Android APK 可直接安装。
+
+          iOS IPA 未签名，需自行签名后安装，具体步骤请参考所使用的签名工具说明。
+
+          ---
+
+          The Android APK can be installed directly.
+
+          The iOS IPA is unsigned and must be self-signed before installation. See the documentation for your signing tool for the installation steps.
+          EOF
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "SensorInfo ${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md
