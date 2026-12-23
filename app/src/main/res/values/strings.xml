@@ -7,6 +7,8 @@
     <string name="settings">采集设置</string>
     <string name="app_settings">设置</string>
     <string name="about">关于 SensorInfo</string>
+    <string name="version_label">版本 v1.1</string>
+    <string name="about_message">%1$s\n\n%2$s</string>
     <string name="idle">待采集</string>
     <string name="stored_locally">文件保存在本机</string>
     <string name="start">开始采集</string>

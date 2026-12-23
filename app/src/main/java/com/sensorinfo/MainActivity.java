@@ -272,7 +272,9 @@ public final class MainActivity extends Activity {
 
     private void showAbout() {
         new AlertDialog.Builder(this).setTitle(R.string.about)
-                .setMessage(R.string.capture_info_body)
+                .setMessage(getString(R.string.about_message,
+                        getString(R.string.version_label),
+                        getString(R.string.capture_info_body)))
                 .setNeutralButton("GitHub", (dialog, which) -> {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, GITHUB_REPOSITORY));
