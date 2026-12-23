@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -29,18 +30,26 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.HorizontalScrollView;
 import android.widget.ListView;
 import android.widget.PopupMenu;
+import android.widget.ScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 public final class MainActivity extends Activity {
+    private static final Uri GITHUB_REPOSITORY = Uri.parse("https://github.com/wwwaker/SensorInfo");
+    private static final int PREVIEW_LIMIT = 16_384;
     private static final int REQUEST_PERMISSIONS = 10;
     private static final int REQUEST_EXPORT = 11;
     private static final int REQUEST_RECORD_VIDEO = 12;
@@ -66,6 +75,7 @@ public final class MainActivity extends Activity {
     private String pendingExport;
     private Uri pendingVideo;
     private boolean receiverRegistered;
+    private boolean landscape;
 
     private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -77,6 +87,11 @@ public final class MainActivity extends Activity {
             refreshFiles();
         }
     };
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(AppLanguage.context(base));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -97,25 +112,28 @@ public final class MainActivity extends Activity {
     }
 
     private void buildScreen() {
+        landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        int topPadding = landscape ? 6 : 14;
+        int bottomPadding = landscape ? 8 : 12;
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(BACKGROUND);
-        page.setPadding(dp(20), dp(14), dp(20), dp(12));
+        page.setPadding(dp(20), dp(topPadding), dp(20), dp(bottomPadding));
         if (Build.VERSION.SDK_INT >= 35) {
             page.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(
                         WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left + dp(20), bars.top + dp(14), bars.right + dp(20), bars.bottom + dp(12));
+                view.setPadding(bars.left + dp(20), bars.top + dp(topPadding), bars.right + dp(20), bars.bottom + dp(bottomPadding));
                 return WindowInsets.CONSUMED;
             });
         }
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(label("SensorInfo", 29, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1f));
-        ImageButton video = icon(R.drawable.ic_video, "录像");
-        ImageButton settings = icon(R.drawable.ic_settings, "采集设置");
-        ImageButton info = icon(R.drawable.ic_info, "采集内容");
+        header.addView(label("SensorInfo", landscape ? 25 : 29, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageButton video = icon(R.drawable.ic_video, getString(R.string.video));
+        ImageButton settings = icon(R.drawable.ic_settings, getString(R.string.app_settings));
+        ImageButton info = icon(R.drawable.ic_info, getString(R.string.about));
         header.addView(video, params(dp(48), dp(48)));
         LinearLayout.LayoutParams settingsParams = params(dp(48), dp(48));
         settingsParams.leftMargin = dp(4);
@@ -124,23 +142,40 @@ public final class MainActivity extends Activity {
         infoParams.leftMargin = dp(4);
         header.addView(info, infoParams);
         video.setOnClickListener(view -> recordVideo());
-        settings.setOnClickListener(view -> showCaptureSettings());
-        info.setOnClickListener(view -> showCaptureInfo());
+        settings.setOnClickListener(this::showSettings);
+        info.setOnClickListener(view -> showAbout());
         page.addView(header);
+
+        LinearLayout captureColumn = page;
+        LinearLayout filesColumn = page;
+        if (landscape) {
+            LinearLayout columns = new LinearLayout(this);
+            page.addView(columns, topMargin(new LinearLayout.LayoutParams(-1, 0, 1), 8));
+
+            captureColumn = new LinearLayout(this);
+            captureColumn.setOrientation(LinearLayout.VERTICAL);
+            columns.addView(captureColumn, new LinearLayout.LayoutParams(0, -1, 0.78f));
+
+            filesColumn = new LinearLayout(this);
+            filesColumn.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams filesParams = new LinearLayout.LayoutParams(0, -1, 1.22f);
+            filesParams.leftMargin = dp(16);
+            columns.addView(filesColumn, filesParams);
+        }
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
         card.setBackground(background(Color.WHITE, 18));
-        page.addView(card, topMargin(params(-1, -2), 10));
-        statusText = label("待采集", 17, TEXT, true);
+        captureColumn.addView(card, topMargin(params(-1, -2), landscape ? 0 : 10));
+        statusText = label(getString(R.string.idle), 17, TEXT, true);
         card.addView(statusText);
-        detailText = label("文件保存在本机", 13, MUTED, false);
+        detailText = label(getString(R.string.stored_locally), 13, MUTED, false);
         card.addView(detailText, topMargin(params(-1, -2), 2));
 
         LinearLayout controls = new LinearLayout(this);
-        startButton = button("开始采集", GREEN, Color.WHITE);
-        stopButton = button("停止", SOFT, MUTED);
+        startButton = button(getString(R.string.start), GREEN, Color.WHITE);
+        stopButton = button(getString(R.string.stop), SOFT, MUTED);
         controls.addView(startButton, new LinearLayout.LayoutParams(0, dp(48), 1f));
         LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
         stopParams.leftMargin = dp(8);
@@ -149,30 +184,30 @@ public final class MainActivity extends Activity {
         startButton.setOnClickListener(view -> requestPermissionsAndStart());
         stopButton.setOnClickListener(view -> sendServiceAction(SensorCaptureService.ACTION_STOP));
 
-        Button terminal = button("采集终端  ›", SOFT, TEXT);
+        Button terminal = button(getString(R.string.terminal_link), SOFT, TEXT);
         terminal.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        page.addView(terminal, topMargin(params(-1, dp(48)), 8));
+        captureColumn.addView(terminal, topMargin(params(-1, dp(48)), 8));
         terminal.setOnClickListener(view -> startActivity(new Intent(this, CaptureTerminalActivity.class)));
 
         LinearLayout heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(label("最近的数据文件", 16, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1f));
-        allFilesButton = button("全部 ›", BACKGROUND, GREEN);
+        heading.addView(label(getString(R.string.recent_files), 16, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        allFilesButton = button(getString(R.string.all_link), BACKGROUND, GREEN);
         heading.addView(allFilesButton, params(-2, dp(48)));
         allFilesButton.setOnClickListener(view -> showAllFiles());
-        page.addView(heading, topMargin(params(-1, -2), 12));
+        filesColumn.addView(heading, topMargin(params(-1, -2), landscape ? 0 : 12));
 
         FrameLayout area = new FrameLayout(this);
-        page.addView(area, topMargin(new LinearLayout.LayoutParams(-1, 0, 1), 6));
+        filesColumn.addView(area, topMargin(new LinearLayout.LayoutParams(-1, 0, 1), 6));
         ListView list = newFileList();
         recentFiles = new FileListAdapter(0);
         list.setAdapter(recentFiles);
         area.addView(list, new FrameLayout.LayoutParams(-1, -2));
         area.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            int limit = Math.min(4, (bottom - top) / dp(ROW_HEIGHT));
+            int limit = Math.min(4, (bottom - top) / fileRowHeight());
             if (limit != recentFiles.limit) list.post(() -> recentFiles.setLimit(limit));
         });
-        emptyFiles = label("尚无采集文件", 14, MUTED, false);
+        emptyFiles = label(getString(R.string.no_files), 14, MUTED, false);
         emptyFiles.setPadding(dp(14), dp(18), dp(14), dp(18));
         emptyFiles.setBackground(background(Color.WHITE, 14));
         area.addView(emptyFiles, new FrameLayout.LayoutParams(-1, -2));
@@ -180,12 +215,78 @@ public final class MainActivity extends Activity {
         setContentView(page);
     }
 
-    private void showCaptureInfo() {
-        new AlertDialog.Builder(this).setTitle("采集内容")
-                .setMessage("运动与姿态：加速度、陀螺仪、磁场、重力、方向和旋转矩阵\n\n"
-                        + "环境：气压、光照和环境温度\n\n空间与网络：GPS 定位、卫星状态和周边 Wi‑Fi\n\n"
-                        + "环境温度、卫星状态和电池详情可在采集终端查看。")
-                .setPositiveButton("关闭", null).show();
+    private void showSettings(View anchor) {
+        PopupMenu settings = new PopupMenu(this, anchor);
+        settings.getMenu().add(R.string.settings).setOnMenuItemClickListener(item -> {
+            showCaptureSettings();
+            return true;
+        });
+        settings.getMenu().add(R.string.capture_rate).setOnMenuItemClickListener(item -> {
+            showCaptureRate();
+            return true;
+        });
+        settings.getMenu().add(R.string.language).setOnMenuItemClickListener(item -> {
+            showLanguage();
+            return true;
+        });
+        settings.show();
+    }
+
+    private void showCaptureRate() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        TextView description = label(getString(R.string.capture_rate_help), 14, MUTED, false);
+        description.setPadding(dp(24), dp(8), dp(24), dp(4));
+        content.addView(description);
+        android.widget.RadioGroup choices = new android.widget.RadioGroup(this);
+        choices.setPadding(dp(20), 0, dp(20), 0);
+        CaptureRate selected = CaptureRate.selected(this);
+        for (CaptureRate rate : CaptureRate.values()) {
+            android.widget.RadioButton choice = new android.widget.RadioButton(this);
+            choice.setId(View.generateViewId());
+            choice.setTag(rate);
+            choice.setText(rate.label(this));
+            choice.setMinHeight(dp(44));
+            choices.addView(choice);
+            if (rate == selected) choices.check(choice.getId());
+        }
+        content.addView(choices);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        new AlertDialog.Builder(this).setTitle(R.string.capture_rate_title).setView(scroll)
+                .setPositiveButton(R.string.save, (dialog, which) -> {
+                    View choice = choices.findViewById(choices.getCheckedRadioButtonId());
+                    ((CaptureRate) choice.getTag()).save(this);
+                }).setNegativeButton(R.string.cancel, null).show();
+    }
+
+    private void showLanguage() {
+        CharSequence[] names = {getString(R.string.chinese), getString(R.string.english)};
+        new AlertDialog.Builder(this).setTitle(R.string.language)
+                .setSingleChoiceItems(names, AppLanguage.isEnglish(this) ? 1 : 0, (dialog, index) -> {
+                    dialog.dismiss();
+                    boolean english = index == 1;
+                    if (english != AppLanguage.isEnglish(this)) {
+                        AppLanguage.setEnglish(this, english);
+                        SensorCaptureService.refreshNotificationLanguage();
+                        recreate();
+                    }
+                }).setNegativeButton(R.string.cancel, null).show();
+    }
+
+    private void showAbout() {
+        new AlertDialog.Builder(this).setTitle(R.string.about)
+                .setMessage(R.string.capture_info_body)
+                .setNeutralButton("GitHub", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, GITHUB_REPOSITORY));
+                    } catch (ActivityNotFoundException exception) {
+                        new AlertDialog.Builder(this).setTitle("GitHub")
+                                .setMessage(GITHUB_REPOSITORY.toString())
+                                .setPositiveButton(R.string.close, null).show();
+                    }
+                })
+                .setPositiveButton(getString(R.string.close), null).show();
     }
 
     private void showCaptureSettings() {
@@ -194,20 +295,24 @@ public final class MainActivity extends Activity {
         String[] labels = new String[options.length];
         boolean[] checked = new boolean[options.length];
         for (int index = 0; index < options.length; index++) {
-            labels[index] = options[index].label;
+            labels[index] = getString(options[index].label);
             checked[index] = options[index].enabled(preferences);
         }
-        new AlertDialog.Builder(this).setTitle("采集设置 · 下次生效")
+        new AlertDialog.Builder(this).setTitle(getString(R.string.settings_title))
                 .setMultiChoiceItems(labels, checked, (dialog, index, enabled) -> checked[index] = enabled)
-                .setPositiveButton("保存", (dialog, which) -> {
+                .setPositiveButton(getString(R.string.save), (dialog, which) -> {
                     SharedPreferences.Editor editor = preferences.edit();
                     for (int index = 0; index < options.length; index++) {
                         editor.putBoolean(options[index].name(), checked[index]);
                     }
                     editor.apply();
                 })
-                .setNeutralButton("恢复全部", (dialog, which) -> preferences.edit().clear().apply())
-                .setNegativeButton("取消", null).show();
+                .setNeutralButton(R.string.reset_all, (dialog, which) -> {
+                    SharedPreferences.Editor editor = preferences.edit();
+                    for (CaptureOptions option : options) editor.remove(option.name());
+                    editor.apply();
+                })
+                .setNegativeButton(getString(R.string.cancel), null).show();
     }
 
     private void requestPermissionsAndStart() {
@@ -217,7 +322,7 @@ public final class MainActivity extends Activity {
             if (option != CaptureOptions.ATTITUDE && option.enabled(options)) hasCaptureSource = true;
         }
         if (!hasCaptureSource) {
-            showExportResult("请先在采集设置中选择至少一项数据来源");
+            showExportResult(getString(R.string.select_source));
             return;
         }
         boolean needsLocation = CaptureOptions.GPS.enabled(options) || CaptureOptions.WIFI.enabled(options);
@@ -250,7 +355,7 @@ public final class MainActivity extends Activity {
         SharedPreferences options = CaptureOptions.preferences(this);
         if ((CaptureOptions.GPS.enabled(options) || CaptureOptions.WIFI.enabled(options))
                 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "未授予精确位置权限，GPS 和 Wi‑Fi 不可用", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.precise_unavailable), Toast.LENGTH_SHORT).show();
         }
         startCapture();
     }
@@ -260,11 +365,11 @@ public final class MainActivity extends Activity {
         try {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(start);
             else startService(start);
-            statusText.setText("正在启动…");
+            statusText.setText(getString(R.string.starting));
             startButton.setEnabled(false);
         } catch (IllegalStateException | SecurityException exception) {
-            statusText.setText("无法启动采集服务");
-            detailText.setText("请检查位置权限与系统定位开关");
+            statusText.setText(getString(R.string.start_error));
+            detailText.setText(getString(R.string.check_location));
             startButton.setEnabled(true);
         }
     }
@@ -293,7 +398,7 @@ public final class MainActivity extends Activity {
         try {
             startActivityForResult(new Intent(MediaStore.ACTION_VIDEO_CAPTURE), REQUEST_RECORD_VIDEO);
         } catch (ActivityNotFoundException exception) {
-            showExportResult("设备上没有可用的录像应用");
+            showExportResult(getString(R.string.no_camera));
         }
     }
 
@@ -312,7 +417,7 @@ public final class MainActivity extends Activity {
                 createDocument(mime == null ? "video/mp4" : mime, name + "." + (extension == null ? "mp4" : extension),
                         REQUEST_SAVE_VIDEO);
             } else if (resultCode == RESULT_OK) {
-                showExportResult("录像应用未返回视频文件，可在相册中查看");
+                showExportResult(getString(R.string.no_video_result));
             }
             return;
         }
@@ -335,14 +440,14 @@ public final class MainActivity extends Activity {
     private void copyExport(Uri source, Uri destination) {
         try (InputStream input = getContentResolver().openInputStream(source);
              OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
-            if (input == null) throw new IllegalStateException("无法打开源文件");
-            if (output == null) throw new IllegalStateException("无法打开导出位置");
+            if (input == null) throw new IllegalStateException(getString(R.string.open_source_error));
+            if (output == null) throw new IllegalStateException(getString(R.string.open_destination_error));
             byte[] buffer = new byte[8192];
             int read;
             while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
-            showExportResult("文件已导出");
+            showExportResult(getString(R.string.exported));
         } catch (Exception exception) {
-            showExportResult("导出失败：" + exception.getMessage());
+            showExportResult(getString(R.string.export_error, exception.getMessage()));
         }
     }
 
@@ -418,8 +523,8 @@ public final class MainActivity extends Activity {
         ListView list = newFileList();
         allFiles = new FileListAdapter(Integer.MAX_VALUE);
         list.setAdapter(allFiles);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("全部采集文件")
-                .setView(list).setPositiveButton("关闭", null).create();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(getString(R.string.all_files))
+                .setView(list).setPositiveButton(getString(R.string.close), null).create();
         dialog.setOnDismissListener(dismissed -> allFiles = null);
         dialog.show();
     }
@@ -427,11 +532,13 @@ public final class MainActivity extends Activity {
     private void showFileMenu(View anchor, File file) {
         if (!canManage(file)) return;
         PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, "导出");
-        menu.getMenu().add(0, 2, 1, "分享");
-        menu.getMenu().add(0, 3, 2, "删除");
+        menu.getMenu().add(0, 4, 0, R.string.preview);
+        menu.getMenu().add(0, 1, 1, R.string.export);
+        menu.getMenu().add(0, 2, 2, R.string.share);
+        menu.getMenu().add(0, 3, 3, R.string.delete);
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
+                case 4: previewFile(file); return true;
                 case 1: exportFile(file.getAbsolutePath()); return true;
                 case 2: shareFile(file); return true;
                 case 3: confirmDelete(file); return true;
@@ -441,14 +548,59 @@ public final class MainActivity extends Activity {
         menu.show();
     }
 
+    private void previewFile(File file) {
+        if (!canManage(file)) return;
+        TextView message = label(getString(R.string.preview_loading), 13, MUTED, false);
+        TextView text = label("", 13, TEXT, false);
+        text.setTypeface(Typeface.MONOSPACE);
+        text.setTextIsSelectable(true);
+        text.setHorizontallyScrolling(true);
+        HorizontalScrollView columns = new HorizontalScrollView(this);
+        columns.addView(text);
+        ScrollView lines = new ScrollView(this);
+        lines.addView(columns);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20), dp(8), dp(20), dp(4));
+        panel.addView(message);
+        panel.addView(lines, params(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(file.getName()).setView(panel)
+                .setPositiveButton(R.string.close, null).show();
+
+        new Thread(() -> {
+            try (InputStreamReader reader = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8)) {
+                char[] buffer = new char[PREVIEW_LIMIT];
+                int count = 0;
+                while (count < buffer.length) {
+                    int read = reader.read(buffer, count, buffer.length - count);
+                    if (read < 0) break;
+                    count += read;
+                }
+                boolean truncated = count == buffer.length && reader.read() != -1;
+                String preview = new String(buffer, 0, count);
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing() || isDestroyed()) return;
+                    if (preview.isEmpty()) message.setText(R.string.preview_empty);
+                    else if (truncated) message.setText(R.string.preview_truncated);
+                    else message.setVisibility(View.GONE);
+                    text.setText(preview);
+                });
+            } catch (IOException exception) {
+                runOnUiThread(() -> {
+                    if (dialog.isShowing() && !isDestroyed()) message.setText(R.string.preview_error);
+                });
+            }
+        }, "capture-preview").start();
+    }
+
     private boolean canManage(File file) {
         if (!file.isFile()) {
-            showExportResult("文件已不存在");
+            showExportResult(getString(R.string.missing_file));
             refreshFiles();
             return false;
         }
         if (SensorCaptureService.isWriting(file)) {
-            showExportResult("采集结束后可操作此文件");
+            showExportResult(getString(R.string.file_in_progress));
             return false;
         }
         return true;
@@ -461,25 +613,25 @@ public final class MainActivity extends Activity {
         share.putExtra(Intent.EXTRA_STREAM, uri);
         share.setClipData(ClipData.newUri(getContentResolver(), file.getName(), uri));
         share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(share, "分享采集文件"));
+        startActivity(Intent.createChooser(share, getString(R.string.share_file)));
     }
 
     private void confirmDelete(File file) {
         if (!canManage(file)) return;
-        new AlertDialog.Builder(this).setTitle("删除采集文件？").setMessage(file.getName())
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", (dialog, which) -> {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.delete_file)).setMessage(file.getName())
+                .setNegativeButton(getString(R.string.cancel), null)
+                .setPositiveButton(getString(R.string.delete), (dialog, which) -> {
                     if (!canManage(file)) return;
                     revokeUriPermission(CaptureFileProvider.uriFor(this, file), Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    showExportResult(file.delete() ? "文件已删除" : "删除失败");
+                    showExportResult(file.delete() ? getString(R.string.deleted) : getString(R.string.delete_error));
                     refreshFiles();
                 }).show();
     }
 
     private void setRunning(boolean running) {
-        statusText.setText(running ? "正在采集" : "待采集");
+        statusText.setText(running ? getString(R.string.recording) : getString(R.string.idle));
         statusText.setTextColor(running ? GREEN : TEXT);
-        detailText.setText(running ? "切到后台后继续采集" : "文件保存在本机");
+        detailText.setText(running ? getString(R.string.background_recording) : getString(R.string.stored_locally));
         styleButton(startButton, running ? SOFT : GREEN, running ? MUTED : Color.WHITE);
         styleButton(stopButton, running ? RED : SOFT, running ? Color.WHITE : MUTED);
         startButton.setEnabled(!running);
@@ -513,15 +665,23 @@ public final class MainActivity extends Activity {
 
         FileRow() {
             super(MainActivity.this);
-            setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, dp(ROW_HEIGHT) - dp(1)));
+            setLayoutParams(new android.widget.AbsListView.LayoutParams(-1, fileRowHeight() - dp(1)));
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(dp(14), 0, dp(4), 0);
             LinearLayout text = new LinearLayout(MainActivity.this);
-            text.setOrientation(VERTICAL);
+            text.setOrientation(landscape ? HORIZONTAL : VERTICAL);
+            text.setGravity(Gravity.CENTER_VERTICAL);
             type = label("", 15, TEXT, true);
             time = label("", 13, MUTED, false);
-            text.addView(type);
-            text.addView(time);
+            if (landscape) {
+                text.addView(type, new LinearLayout.LayoutParams(0, -2, 1));
+                LinearLayout.LayoutParams timeParams = params(-2, -2);
+                timeParams.leftMargin = dp(8);
+                text.addView(time, timeParams);
+            } else {
+                text.addView(type);
+                text.addView(time);
+            }
             addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
             actions = button("⋮", Color.WHITE, GREEN);
             actions.setTextSize(24);
@@ -529,15 +689,19 @@ public final class MainActivity extends Activity {
         }
 
         void bind(File file) {
-            String typeName = isWifiFile(file) ? "Wi‑Fi 数据" : "传感器数据";
+            String typeName = isWifiFile(file) ? getString(R.string.wifi_data) : getString(R.string.sensor_data);
             boolean writing = SensorCaptureService.isWriting(file);
-            type.setText(writing ? typeName + " · 采集中" : typeName);
+            type.setText(writing ? getString(R.string.file_writing, typeName) : typeName);
             time.setText(displayTime(file));
-            actions.setContentDescription(typeName + " " + displayTime(file) + " 操作");
+            actions.setContentDescription(getString(R.string.file_actions, typeName, displayTime(file)));
             actions.setEnabled(!writing);
             actions.setAlpha(writing ? 0.35f : 1f);
             actions.setOnClickListener(view -> showFileMenu(view, file));
         }
+    }
+
+    private int fileRowHeight() {
+        return dp(landscape ? 50 : ROW_HEIGHT);
     }
 
     private TextView label(String text, int sizeSp, int color, boolean bold) {

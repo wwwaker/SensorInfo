@@ -1,5 +1,6 @@
 package com.sensorinfo;
 
+import android.content.Context;
 import android.hardware.Sensor;
 import android.location.Location;
 
@@ -29,31 +30,33 @@ final class SensorFrame {
     synchronized void setPressure(float value) { pressure = value; }
     synchronized void setLight(float value) { light = value; }
 
-    synchronized String motionSummary(int receivedTypes, boolean hasAttitude) {
-        return "加速度  m/s²\n" + vector(acceleration, 0, receivedTypes, Sensor.TYPE_ACCELEROMETER)
-                + "\n\n陀螺仪  rad/s\n" + vector(gyroscope, 0, receivedTypes, Sensor.TYPE_GYROSCOPE)
-                + "\n\n磁力计  μT\n" + vector(magnetic, 0, receivedTypes, Sensor.TYPE_MAGNETIC_FIELD)
-                + "\n\n重力  m/s²\n" + vector(gravity, 0, receivedTypes, Sensor.TYPE_GRAVITY)
-                + "\n\n航向 / 俯仰 / 横滚  °\n" + (hasAttitude ? vector(orientation, 0) : "无读数")
-                + "\n\n旋转矩阵\n" + (hasAttitude
-                        ? vector(rotation, 0) + "\n" + vector(rotation, 3) + "\n" + vector(rotation, 6) : "无读数");
+    synchronized String motionSummary(Context context, int receivedTypes, boolean hasAttitude) {
+        String missing = context.getString(R.string.no_reading);
+        return context.getString(R.string.accelerometer) + "  m/s²\n" + vector(acceleration, receivedTypes, Sensor.TYPE_ACCELEROMETER, missing)
+                + "\n\n" + context.getString(R.string.gyroscope) + "  rad/s\n" + vector(gyroscope, receivedTypes, Sensor.TYPE_GYROSCOPE, missing)
+                + "\n\n" + context.getString(R.string.magnetic) + "  μT\n" + vector(magnetic, receivedTypes, Sensor.TYPE_MAGNETIC_FIELD, missing)
+                + "\n\n" + context.getString(R.string.gravity) + "  m/s²\n" + vector(gravity, receivedTypes, Sensor.TYPE_GRAVITY, missing)
+                + "\n\n" + context.getString(R.string.orientation) + "  °\n" + (hasAttitude ? vector(orientation, 0) : missing)
+                + "\n\n" + context.getString(R.string.rotation_matrix) + "\n" + (hasAttitude
+                        ? vector(rotation, 0) + "\n" + vector(rotation, 3) + "\n" + vector(rotation, 6) : missing);
     }
 
-    synchronized String environmentSummary(int receivedTypes) {
-        return "气压\n" + scalar(pressure, "hPa", receivedTypes, Sensor.TYPE_PRESSURE)
-                + "\n\n光照\n" + scalar(light, "lux", receivedTypes, Sensor.TYPE_LIGHT);
+    synchronized String environmentSummary(Context context, int receivedTypes) {
+        String missing = context.getString(R.string.no_reading);
+        return context.getString(R.string.pressure) + "\n" + scalar(pressure, "hPa", receivedTypes, Sensor.TYPE_PRESSURE, missing)
+                + "\n\n" + context.getString(R.string.light) + "\n" + scalar(light, "lux", receivedTypes, Sensor.TYPE_LIGHT, missing);
     }
 
-    private static String vector(float[] values, int start, int receivedTypes, int sensorType) {
-        return (receivedTypes & (1 << sensorType)) == 0 ? "无读数" : vector(values, start);
+    private static String vector(float[] values, int receivedTypes, int sensorType, String missing) {
+        return (receivedTypes & (1 << sensorType)) == 0 ? missing : vector(values, 0);
     }
 
-    private static String scalar(float value, String unit, int receivedTypes, int sensorType) {
-        return (receivedTypes & (1 << sensorType)) == 0 ? "无读数" : String.format(Locale.US, "%.2f %s", value, unit);
+    private static String scalar(float value, String unit, int receivedTypes, int sensorType, String missing) {
+        return (receivedTypes & (1 << sensorType)) == 0 ? missing : String.format(Locale.US, "%.2f %s", value, unit);
     }
 
     private static String vector(float[] values, int start) {
-        return String.format(Locale.US, "%.3f / %.3f / %.3f", values[start], values[start + 1], values[start + 2]);
+        return String.format(Locale.US, "%.3f %.3f %.3f", values[start], values[start + 1], values[start + 2]);
     }
 
     void clear() {

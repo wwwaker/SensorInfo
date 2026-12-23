@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.hardware.Sensor;
@@ -30,6 +31,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -80,6 +82,8 @@ public final class SensorCaptureService extends Service implements SensorEventLi
     private File wifiFile;
     private boolean firstWifiResult = true;
     private boolean hasSensorCallbacks;
+    private CaptureRate captureRate = CaptureRate.CALLBACK;
+    private boolean pendingReadings;
     private boolean wifiReceiverRegistered;
     private boolean locationUpdatesRegistered;
     private boolean satelliteCallbackRegistered;
@@ -90,7 +94,30 @@ public final class SensorCaptureService extends Service implements SensorEventLi
     private volatile Float temperature;
     private volatile Location lastLocation;
     private volatile int satellites = -1;
-    private volatile String wifiDetails = "等待扫描结果";
+    private volatile WifiSummary wifiSummary = new WifiSummary(R.string.waiting_wifi);
+
+    private static final class WifiSummary {
+        final int message;
+        final int count;
+        final String details;
+        final String strongest;
+
+        WifiSummary(int message) {
+            this(message, 0, "", "");
+        }
+
+        WifiSummary(int message, int count, String details, String strongest) {
+            this.message = message;
+            this.count = count;
+            this.details = details;
+            this.strongest = strongest;
+        }
+
+        String describe(Context context) {
+            return message == R.string.access_points ? context.getString(message, count) + details
+                    : context.getString(message);
+        }
+    }
 
     static boolean isRecording() {
         return activeCapture != null;
@@ -106,34 +133,49 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         return capture == null ? -1 : capture.sensorRows;
     }
 
+    static CaptureRate currentRate(Context context) {
+        SensorCaptureService capture = activeCapture;
+        return capture == null ? CaptureRate.selected(context) : capture.captureRate;
+    }
+
+    static String wifiOverview(Context context) {
+        SensorCaptureService capture = activeCapture;
+        if (capture == null) return context.getString(R.string.no_reading);
+        if (!capture.options.contains(CaptureOptions.WIFI)) return context.getString(R.string.wifi_disabled);
+        WifiSummary wifi = capture.wifiSummary;
+        if (wifi.message != R.string.access_points) return context.getString(wifi.message);
+        String count = context.getString(R.string.access_points, wifi.count);
+        return wifi.count == 0 ? count : count + "\n" + context.getString(R.string.wifi_best, wifi.strongest);
+    }
+
     enum Panel { MOTION, ENVIRONMENT, GPS, WIFI }
 
-    static String terminalDetails(Panel panel) {
+    static String terminalDetails(Context context, Panel panel) {
         SensorCaptureService capture = activeCapture;
-        if (capture == null) return "开始采集后显示实时读数。";
+        if (capture == null) return context.getString(R.string.start_for_readings);
         switch (panel) {
             case MOTION:
-                return capture.frame.motionSummary(capture.receivedTypes, capture.hasAttitude);
+                return capture.frame.motionSummary(context, capture.receivedTypes, capture.hasAttitude);
             case ENVIRONMENT:
-                return capture.frame.environmentSummary(capture.receivedTypes)
-                        + "\n\n环境温度\n" + (capture.temperature == null ? "无读数" : capture.temperature + " °C");
+                return capture.frame.environmentSummary(context, capture.receivedTypes)
+                        + "\n\n" + context.getString(R.string.temperature) + "\n" + (capture.temperature == null ? context.getString(R.string.no_reading) : capture.temperature + " °C");
             case GPS:
-                return capture.options.contains(CaptureOptions.GPS) ? capture.locationSummary() : "本次采集未启用 GPS。";
+                return capture.options.contains(CaptureOptions.GPS) ? capture.locationSummary(context) : context.getString(R.string.gps_disabled);
             case WIFI:
-                return capture.options.contains(CaptureOptions.WIFI) ? capture.wifiDetails : "本次采集未启用 Wi‑Fi。";
+                return capture.options.contains(CaptureOptions.WIFI) ? capture.wifiSummary.describe(context) : context.getString(R.string.wifi_disabled);
             default: throw new AssertionError(panel);
         }
     }
 
-    private String locationSummary() {
-        if (!hasFineLocation()) return "未授予精确位置权限";
-        if (!canUseGps()) return "系统定位已关闭或 GPS 不可用";
-        String satelliteCount = satellites < 0 ? "等待卫星状态" : "可见卫星 " + satellites;
+    private String locationSummary(Context context) {
+        if (!hasFineLocation()) return context.getString(R.string.precise_missing);
+        if (!canUseGps()) return context.getString(R.string.gps_unavailable);
+        String satelliteCount = satellites < 0 ? context.getString(R.string.waiting_satellites) : context.getString(R.string.satellite_count, satellites);
         Location fix = lastLocation;
-        if (fix == null) return "等待定位 · " + satelliteCount;
-        return String.format(Locale.US,
-                "提供方 %s · %s\n纬度 %.7f / 经度 %.7f\n高度 %.2f m · 精度 %.2f m"
-                        + "\n方向 %.2f° · 速度 %.2f m/s",
+        if (fix == null) return context.getString(R.string.waiting_fix, satelliteCount);
+        int summary = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
+                ? R.string.gps_landscape_summary : R.string.gps_summary;
+        return context.getString(summary,
                 fix.getProvider(), satelliteCount, fix.getLatitude(), fix.getLongitude(),
                 fix.getAltitude(), fix.getAccuracy(), fix.getBearing(), fix.getSpeed());
     }
@@ -173,7 +215,8 @@ public final class SensorCaptureService extends Service implements SensorEventLi
             synchronized (writerLock) {
                 pendingFrame.setLocation(location);
                 lastLocation = location;
-                if (!hasSensorCallbacks && sensorWriter != null) writeSensorRow(System.currentTimeMillis());
+                if (captureRate != CaptureRate.CALLBACK) pendingReadings = true;
+                else if (!hasSensorCallbacks && sensorWriter != null) writeSensorRow(System.currentTimeMillis());
             }
         }
 
@@ -215,7 +258,7 @@ public final class SensorCaptureService extends Service implements SensorEventLi
             foreground = true;
             startCapture();
         } catch (Exception exception) {
-            broadcastStatus("采集启动失败：" + exception.getMessage(), null);
+            broadcastStatus(localized(R.string.start_failed, exception.getMessage()), null);
             stopSelf();
         }
         return START_NOT_STICKY;
@@ -223,9 +266,10 @@ public final class SensorCaptureService extends Service implements SensorEventLi
 
     private void startCapture() throws Exception {
         if (sensorThread != null) return;
+        captureRate = CaptureRate.selected(this);
         File directory = captureDirectory(this);
         if (!directory.exists() && !directory.mkdirs()) {
-            throw new IllegalStateException("无法创建数据目录");
+            throw new IllegalStateException(localized(R.string.create_folder_error));
         }
         Date now = new Date();
         String session = new SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(now);
@@ -241,13 +285,15 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         sensorThread = new HandlerThread("sensor-capture");
         sensorThread.start();
         activeCapture = this;
-        registerSensors(new Handler(sensorThread.getLooper()));
+        Handler handler = new Handler(sensorThread.getLooper());
+        registerSensors(handler);
+        if (captureRate != CaptureRate.CALLBACK) startTimedWrites(handler, captureRate.intervalMs());
         if (options.contains(CaptureOptions.GPS)) registerLocation();
         if (options.contains(CaptureOptions.WIFI)) {
             registerWifiReceiver();
             startWifiScanLoop();
         }
-        broadcastStatus("正在采集 · 传感器事件", sensorFile.getAbsolutePath());
+        broadcastStatus(localized(R.string.recording_events), sensorFile.getAbsolutePath());
     }
 
     static File captureDirectory(Context context) {
@@ -305,17 +351,17 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         wifiExecutor = Executors.newSingleThreadScheduledExecutor();
         wifiExecutor.scheduleWithFixedDelay(() -> {
             if (wifiManager == null || !wifiManager.isWifiEnabled()) {
-                wifiDetails = "Wi‑Fi 未开启或不可用";
+                wifiSummary = new WifiSummary(R.string.wifi_unavailable);
                 return;
             }
             if (!hasFineLocation()) {
-                wifiDetails = "未授予精确位置权限";
+                wifiSummary = new WifiSummary(R.string.precise_missing);
                 return;
             }
             try {
-                if (!wifiManager.startScan()) wifiDetails = "系统未接受扫描请求，等待下一次扫描";
+                if (!wifiManager.startScan()) wifiSummary = new WifiSummary(R.string.wifi_scan_deferred);
             } catch (SecurityException ignored) {
-                wifiDetails = "系统拒绝扫描，请检查位置权限及定位开关";
+                wifiSummary = new WifiSummary(R.string.wifi_scan_rejected);
             }
         }, 0L, WIFI_SCAN_INTERVAL_MS, TimeUnit.MILLISECONDS);
     }
@@ -324,14 +370,22 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         if (wifiWriter == null || wifiManager == null || !hasFineLocation()) return;
         try {
             List<ScanResult> results = wifiManager.getScanResults();
-            StringBuilder details = new StringBuilder("发现 ").append(results.size()).append(" 个接入点");
+            StringBuilder details = new StringBuilder();
+            int bestLevel = Integer.MIN_VALUE;
+            String strongest = "";
             for (ScanResult result : results) {
                 String ssid = result.SSID == null ? "" : result.SSID.replace(" ", "");
                 if (ssid.isEmpty()) ssid = "wifiname";
                 int channel = channelForFrequency(result.frequency);
                 details.append('\n').append(ssid).append(" · ").append(result.BSSID)
                         .append(" · ").append(result.level).append(" dBm · ").append(result.frequency).append(" MHz");
-                if (channel >= 0) details.append(" · 信道 ").append(channel);
+                if (channel >= 0) details.append(" · CH ").append(channel);
+                if (result.level > bestLevel) {
+                    bestLevel = result.level;
+                    String shortName = ssid.length() > 22 ? ssid.substring(0, ssid.offsetByCodePoints(0,
+                            Math.min(21, ssid.codePointCount(0, ssid.length())))) + "…" : ssid;
+                    strongest = shortName.replace('\n', ' ').replace('\r', ' ') + " · " + result.level + " dBm";
+                }
                 if (firstWifiResult) {
                     firstWifiResult = false;
                     continue;
@@ -340,13 +394,13 @@ public final class SensorCaptureService extends Service implements SensorEventLi
                         + "\t" + result.BSSID + "\t" + result.level + "\t" + channel + "\r\n");
             }
             wifiWriter.flush();
-            wifiDetails = details.toString();
+            wifiSummary = new WifiSummary(R.string.access_points, results.size(), details.toString(), strongest);
         } catch (SecurityException | IllegalStateException ignored) {
-            wifiDetails = "Wi‑Fi 扫描不可用";
-            broadcastStatus("Wi‑Fi 扫描不可用", sensorFile == null ? null : sensorFile.getAbsolutePath());
+            wifiSummary = new WifiSummary(R.string.wifi_scan_error);
+            broadcastStatus(localized(R.string.wifi_scan_error), sensorFile == null ? null : sensorFile.getAbsolutePath());
         } catch (Exception exception) {
-            wifiDetails = "Wi‑Fi 写入失败";
-            broadcastStatus("Wi‑Fi 写入失败", sensorFile == null ? null : sensorFile.getAbsolutePath());
+            wifiSummary = new WifiSummary(R.string.wifi_write_error);
+            broadcastStatus(localized(R.string.wifi_write_error), sensorFile == null ? null : sensorFile.getAbsolutePath());
         }
     }
 
@@ -376,14 +430,38 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         synchronized (writerLock) {
             if (sensorWriter == null) return;
             updateFrames(event);
-            // CSensorInfo 1.1 writes the pending values on each sensor callback and resets them.
-            if (options.contains(CaptureOptions.ATTITUDE)) {
-                SensorManager.getRotationMatrix(pendingFrame.rotation, null, pendingFrame.gravity, pendingFrame.magnetic);
-                SensorManager.getOrientation(pendingFrame.rotation, pendingFrame.orientation);
-                toDegrees(pendingFrame.orientation);
+            if (captureRate != CaptureRate.CALLBACK) {
+                pendingReadings = true;
+                return;
             }
-            writeSensorRow(timestamp);
+            // CSensorInfo 1.1 writes the pending values on each sensor callback and resets them.
+            writeSensorRowWithAttitude(timestamp);
         }
+    }
+
+    private void startTimedWrites(Handler handler, long interval) {
+        handler.postDelayed(new Runnable() {
+            private long scheduled = SystemClock.uptimeMillis() + interval;
+
+            @Override public void run() {
+                synchronized (writerLock) {
+                    if (sensorWriter == null) return;
+                    if (pendingReadings) writeSensorRowWithAttitude(System.currentTimeMillis());
+                }
+                long now = SystemClock.uptimeMillis();
+                scheduled += Math.max(1, (now - scheduled) / interval + 1) * interval;
+                handler.postAtTime(this, scheduled);
+            }
+        }, interval);
+    }
+
+    private void writeSensorRowWithAttitude(long timestamp) {
+        if (options.contains(CaptureOptions.ATTITUDE)) {
+            SensorManager.getRotationMatrix(pendingFrame.rotation, null, pendingFrame.gravity, pendingFrame.magnetic);
+            SensorManager.getOrientation(pendingFrame.rotation, pendingFrame.orientation);
+            toDegrees(pendingFrame.orientation);
+        }
+        writeSensorRow(timestamp);
     }
 
     private void writeSensorRow(long timestamp) {
@@ -393,11 +471,12 @@ public final class SensorCaptureService extends Service implements SensorEventLi
             sensorWriter.flush();
             sensorRows++;
             pendingFrame.clear();
+            pendingReadings = false;
         } catch (IOException exception) {
             closeWriter(sensorWriter);
             sensorWriter = null;
             mainHandler.post(() -> {
-                if (activeCapture == this) finishCapture("传感器数据写入失败");
+                if (activeCapture == this) finishCapture(localized(R.string.sensor_write_error));
             });
         }
     }
@@ -456,7 +535,7 @@ public final class SensorCaptureService extends Service implements SensorEventLi
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
 
     private void stopCapture() {
-        finishCapture("采集已停止");
+        finishCapture(localized(R.string.stopped));
     }
 
     private void finishCapture(String status) {
@@ -491,6 +570,9 @@ public final class SensorCaptureService extends Service implements SensorEventLi
             wifiReceiverRegistered = false;
         }
         synchronized (writerLock) {
+            if (sensorWriter != null && captureRate != CaptureRate.CALLBACK && pendingReadings) {
+                writeSensorRowWithAttitude(System.currentTimeMillis());
+            }
             closeWriter(sensorWriter);
             sensorWriter = null;
         }
@@ -516,6 +598,19 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         sendBroadcast(update, STATUS_PERMISSION);
     }
 
+    private String localized(int resource, Object... arguments) {
+        return AppLanguage.context(this).getString(resource, arguments);
+    }
+
+    static void refreshNotificationLanguage() {
+        SensorCaptureService capture = activeCapture;
+        if (capture == null) return;
+        capture.createNotificationChannel();
+        if (Build.VERSION.SDK_INT >= 33 && capture.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) return;
+        capture.getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, capture.createNotification());
+    }
+
     private Notification createNotification() {
         Intent stopIntent = new Intent(this, SensorCaptureService.class).setAction(ACTION_STOP);
         PendingIntent stopPendingIntent = PendingIntent.getService(this, 1, stopIntent,
@@ -526,18 +621,18 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
         return builder.setSmallIcon(android.R.drawable.ic_menu_compass)
-                .setContentTitle("SensorInfo 正在采集")
-                .setContentText("传感器与定位数据正在保存到本机")
+                .setContentTitle(localized(R.string.notification_title))
+                .setContentText(localized(R.string.notification_body))
                 .setContentIntent(openPendingIntent)
                 .setOngoing(true)
-                .addAction(android.R.drawable.ic_media_pause, "停止", stopPendingIntent)
+                .addAction(android.R.drawable.ic_media_pause, localized(R.string.stop), stopPendingIntent)
                 .build();
     }
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                    "传感器采集", NotificationManager.IMPORTANCE_LOW);
+                    localized(R.string.channel), NotificationManager.IMPORTANCE_LOW);
             getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
     }

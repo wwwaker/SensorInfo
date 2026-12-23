@@ -4,13 +4,13 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 enum CaptureOptions {
-    ACCELEROMETER("加速度"), GYROSCOPE("陀螺仪"), MAGNETIC("磁力计"), GRAVITY("重力"),
-    PRESSURE("气压"), LIGHT("光照"), TEMPERATURE("环境温度"),
-    ATTITUDE("姿态与旋转矩阵（需要磁力计和重力）"), GPS("GPS 定位"), WIFI("周边 Wi‑Fi");
+    ACCELEROMETER(R.string.accelerometer), GYROSCOPE(R.string.gyroscope), MAGNETIC(R.string.magnetic), GRAVITY(R.string.gravity),
+    PRESSURE(R.string.pressure), LIGHT(R.string.light), TEMPERATURE(R.string.temperature),
+    ATTITUDE(R.string.attitude_option), GPS(R.string.gps), WIFI(R.string.nearby_wifi);
 
-    final String label;
+    final int label;
 
-    CaptureOptions(String label) { this.label = label; }
+    CaptureOptions(int label) { this.label = label; }
 
     static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("capture_options", Context.MODE_PRIVATE);
