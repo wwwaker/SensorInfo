@@ -20,10 +20,10 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
     @Published private(set) var rowCount = 0
     @Published private(set) var readings = SensorRow()
     @Published private(set) var recordings: [Recording] = []
-    @Published private(set) var locationStatus = "未开始采集"
+    @Published private(set) var locationStatus = AppStrings.text("未开始采集")
     @Published private(set) var stoppedInBackground = false
     @Published private(set) var backgroundCaptureActive = false
-    @Published private(set) var batteryStatus = "电池信息不可用"
+    @Published private(set) var batteryStatus = AppStrings.text("电池信息不可用")
     @Published var errorMessage: String?
 
     private let motion = CMMotionManager()
@@ -72,13 +72,13 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
         guard !isRecording else { return }
         guard selection.acceleration || selection.gyroscope || selection.magnetic
                 || selection.gravity || selection.attitude || selection.pressure || selection.location else {
-            errorMessage = "请至少选择一个采集项。"
+            errorMessage = AppStrings.text("请至少选择一个采集项。")
             return
         }
         do {
             activeFile = try RecordingFiles.create(at: Date())
         } catch {
-            errorMessage = "无法创建记录文件：" + error.localizedDescription
+            errorMessage = AppStrings.text("无法创建记录文件：") + error.localizedDescription
             return
         }
 
@@ -126,7 +126,7 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
                 location.requestWhenInUseAuthorization()
             }
         } else {
-            locationStatus = "本次采集未启用定位"
+            locationStatus = AppStrings.text("本次采集未启用定位")
         }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(writeRow),
                           userInfo: nil, repeats: true)
@@ -151,11 +151,11 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
         locationStarted = false
         backgroundCaptureRequested = false
         backgroundCaptureActive = false
-        locationStatus = "已停止定位"
+        locationStatus = AppStrings.text("已停止定位")
         do {
             try activeFile?.handle.close()
         } catch {
-            errorMessage = "关闭记录文件失败：" + error.localizedDescription
+            errorMessage = AppStrings.text("关闭记录文件失败：") + error.localizedDescription
         }
         activeFile = nil
         isRecording = false
@@ -197,7 +197,7 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
         } catch {
             try? handle.truncate(atOffset: bytesWritten)
             stop()
-            errorMessage = "写入记录失败，采集已停止：" + error.localizedDescription
+            errorMessage = AppStrings.text("写入记录失败，采集已停止：") + error.localizedDescription
         }
     }
 
@@ -205,7 +205,7 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
         do {
             recordings = try RecordingFiles.list(excluding: activeFile?.url)
         } catch {
-            errorMessage = "无法读取记录列表：" + error.localizedDescription
+            errorMessage = AppStrings.text("无法读取记录列表：") + error.localizedDescription
         }
     }
 
@@ -215,7 +215,7 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
             try FileManager.default.removeItem(at: recording.url)
             refreshRecordings()
         } catch {
-            errorMessage = "无法删除记录：" + error.localizedDescription
+            errorMessage = AppStrings.text("无法删除记录：") + error.localizedDescription
         }
     }
 
@@ -232,20 +232,20 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
             location.showsBackgroundLocationIndicator = backgroundCaptureRequested
             location.pausesLocationUpdatesAutomatically = !backgroundCaptureRequested
             backgroundCaptureActive = backgroundCaptureRequested
-            locationStatus = "等待定位"
+            locationStatus = AppStrings.text("等待定位")
             locationStarted = true
             location.startUpdatingLocation()
         case .notDetermined:
-            locationStatus = "等待定位授权"
+            locationStatus = AppStrings.text("等待定位授权")
         case .denied, .restricted:
             location.stopUpdatingLocation()
             locationStarted = false
             backgroundCaptureActive = false
             latestLocation = nil
             lastLocationDate = nil
-            locationStatus = "未获得定位权限，可在系统设置中开启"
+            locationStatus = AppStrings.text("未获得定位权限，可在系统设置中开启")
         @unknown default:
-            locationStatus = "定位不可用"
+            locationStatus = AppStrings.text("定位不可用")
         }
     }
 
@@ -260,26 +260,30 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
             altitude: fix.verticalAccuracy >= 0 ? fix.altitude : nil, accuracy: fix.horizontalAccuracy,
             bearing: fix.course >= 0 ? fix.course : nil, speed: fix.speed >= 0 ? fix.speed : nil
         )
-        locationStatus = manager.accuracyAuthorization == .fullAccuracy ? "已定位" : "已定位（大致位置）"
+        locationStatus = AppStrings.text(
+            manager.accuracyAuthorization == .fullAccuracy ? "已定位" : "已定位（大致位置）"
+        )
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard isRecording, locationStarted else { return }
-        locationStatus = latestLocation == nil ? "暂未获取定位" : "暂未更新定位，沿用最近一次读数"
+        locationStatus = AppStrings.text(
+            latestLocation == nil ? "暂未获取定位" : "暂未更新定位，沿用最近一次读数"
+        )
     }
 
     private func refreshBatteryStatus() {
         let device = UIDevice.current
         guard device.batteryLevel >= 0 else {
-            batteryStatus = "电池信息不可用"
+            batteryStatus = AppStrings.text("电池信息不可用")
             return
         }
         let level = Int((device.batteryLevel * 100).rounded())
         let state: String
         switch device.batteryState {
-        case .charging: state = " · 充电中"
-        case .full: state = " · 已充满"
-        case .unplugged: state = " · 未充电"
+        case .charging: state = AppStrings.text(" · 充电中")
+        case .full: state = AppStrings.text(" · 已充满")
+        case .unplugged: state = AppStrings.text(" · 未充电")
         case .unknown: state = ""
         @unknown default: state = ""
         }
