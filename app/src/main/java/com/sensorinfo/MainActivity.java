@@ -40,6 +40,7 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -53,7 +54,6 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_PERMISSIONS = 10;
     private static final int REQUEST_EXPORT = 11;
     private static final int REQUEST_RECORD_VIDEO = 12;
-    private static final int REQUEST_SAVE_VIDEO = 13;
     private static final String WIFI_SUFFIX = "_APInfo.txt";
     private static final int TEXT = 0xFF19342E;
     private static final int MUTED = 0xFF536B63;
@@ -73,7 +73,6 @@ public final class MainActivity extends Activity {
     private FileListAdapter allFiles;
     private File[] captureFiles = new File[0];
     private String pendingExport;
-    private Uri pendingVideo;
     private boolean receiverRegistered;
     private boolean landscape;
 
@@ -98,8 +97,6 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) {
             pendingExport = savedInstanceState.getString("pending_export");
-            String video = savedInstanceState.getString("pending_video");
-            if (video != null) pendingVideo = Uri.parse(video);
         }
         buildScreen();
     }
@@ -108,7 +105,6 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("pending_export", pendingExport);
-        if (pendingVideo != null) state.putString("pending_video", pendingVideo.toString());
     }
 
     private void buildScreen() {
@@ -383,7 +379,7 @@ public final class MainActivity extends Activity {
         File file = new File(sourceFile);
         if (!canManage(file)) return;
         pendingExport = sourceFile;
-        createDocument("text/plain", file.getName(), REQUEST_EXPORT);
+        createDocument(CaptureFileProvider.mimeType(file), file.getName(), REQUEST_EXPORT);
     }
 
     private void createDocument(String mimeType, String name, int request) {
@@ -408,24 +404,9 @@ public final class MainActivity extends Activity {
         Uri result = resultCode == RESULT_OK && data != null ? data.getData() : null;
         if (requestCode == REQUEST_RECORD_VIDEO) {
             if (result != null) {
-                pendingVideo = result;
-                String mime = getContentResolver().getType(result);
-                String extension = mime == null ? null
-                        : android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
-                String name = new java.text.SimpleDateFormat("yyyyMMddHHmmss", java.util.Locale.US)
-                        .format(new java.util.Date());
-                createDocument(mime == null ? "video/mp4" : mime, name + "." + (extension == null ? "mp4" : extension),
-                        REQUEST_SAVE_VIDEO);
+                new Thread(() -> saveVideoToPrivateDirectory(result), "video-save").start();
             } else if (resultCode == RESULT_OK) {
                 showExportResult(getString(R.string.no_video_result));
-            }
-            return;
-        }
-        if (requestCode == REQUEST_SAVE_VIDEO) {
-            Uri video = pendingVideo;
-            pendingVideo = null;
-            if (video != null && result != null) {
-                new Thread(() -> copyExport(video, result), "video-export").start();
             }
             return;
         }
@@ -435,6 +416,48 @@ public final class MainActivity extends Activity {
         if (sourceFile == null || result == null) return;
         Uri source = Uri.fromFile(new File(sourceFile));
         new Thread(() -> copyExport(source, result), "sensor-export").start();
+    }
+
+    private void saveVideoToPrivateDirectory(Uri source) {
+        File destination = null;
+        try (InputStream input = getContentResolver().openInputStream(source)) {
+            if (input == null) throw new IllegalStateException(getString(R.string.open_source_error));
+            destination = createVideoFile(videoExtension(source));
+            try (OutputStream output = new FileOutputStream(destination)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+            }
+            runOnUiThread(this::refreshFiles);
+            showExportResult(getString(R.string.video_saved));
+        } catch (Exception exception) {
+            if (destination != null) destination.delete();
+            showExportResult(getString(R.string.export_error, exception.getMessage()));
+        }
+    }
+
+    private String videoExtension(Uri source) {
+        String mime = getContentResolver().getType(source);
+        String extension = mime == null ? null
+                : android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+        if (extension == null) return "mp4";
+        extension = extension.toLowerCase(java.util.Locale.ROOT);
+        return CaptureFileProvider.isVideoExtension(extension) ? extension : "mp4";
+    }
+
+    private File createVideoFile(String extension) throws IOException {
+        File directory = SensorCaptureService.captureDirectory(this);
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new IOException(getString(R.string.create_folder_error));
+        }
+        String timestamp = new java.text.SimpleDateFormat(
+                "yyyyMMddHHmmss_SSS", java.util.Locale.US).format(new java.util.Date());
+        for (int suffix = 0; suffix < 1000; suffix++) {
+            String duplicate = suffix == 0 ? "" : "_" + suffix;
+            File file = new File(directory, timestamp + "_Video" + duplicate + "." + extension);
+            if (file.createNewFile()) return file;
+        }
+        throw new IOException(getString(R.string.create_file_error));
     }
 
     private void copyExport(Uri source, Uri destination) {
@@ -498,8 +521,13 @@ public final class MainActivity extends Activity {
         return file.getName().endsWith(WIFI_SUFFIX);
     }
 
+    private static boolean isVideoFile(File file) {
+        return file.getName().contains("_Video");
+    }
+
     private static String sessionName(File file) {
         String name = file.getName();
+        if (isVideoFile(file)) return name.substring(0, name.indexOf("_Video"));
         return name.substring(0, name.lastIndexOf('_'));
     }
 
@@ -550,6 +578,17 @@ public final class MainActivity extends Activity {
 
     private void previewFile(File file) {
         if (!canManage(file)) return;
+        if (isVideoFile(file)) {
+            Intent preview = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(CaptureFileProvider.uriFor(this, file), CaptureFileProvider.mimeType(file))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(Intent.createChooser(preview, file.getName()));
+            } catch (ActivityNotFoundException exception) {
+                showExportResult(getString(R.string.no_video_player));
+            }
+            return;
+        }
         TextView message = label(getString(R.string.preview_loading), 13, MUTED, false);
         TextView text = label("", 13, TEXT, false);
         text.setTypeface(Typeface.MONOSPACE);
@@ -609,7 +648,7 @@ public final class MainActivity extends Activity {
     private void shareFile(File file) {
         if (!canManage(file)) return;
         Uri uri = CaptureFileProvider.uriFor(this, file);
-        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain");
+        Intent share = new Intent(Intent.ACTION_SEND).setType(CaptureFileProvider.mimeType(file));
         share.putExtra(Intent.EXTRA_STREAM, uri);
         share.setClipData(ClipData.newUri(getContentResolver(), file.getName(), uri));
         share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -689,7 +728,8 @@ public final class MainActivity extends Activity {
         }
 
         void bind(File file) {
-            String typeName = isWifiFile(file) ? getString(R.string.wifi_data) : getString(R.string.sensor_data);
+            String typeName = isVideoFile(file) ? getString(R.string.video_data)
+                    : isWifiFile(file) ? getString(R.string.wifi_data) : getString(R.string.sensor_data);
             boolean writing = SensorCaptureService.isWriting(file);
             type.setText(writing ? getString(R.string.file_writing, typeName) : typeName);
             time.setText(displayTime(file));

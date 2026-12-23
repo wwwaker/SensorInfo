@@ -26,6 +26,9 @@
     <string name="check_location">请检查位置权限与系统定位开关</string>
     <string name="no_camera">设备上没有可用的录像应用</string>
     <string name="no_video_result">录像应用未返回视频文件，可在相册中查看</string>
+    <string name="no_video_player">设备上没有可用的视频播放器</string>
+    <string name="video_saved">视频已保存到本机记录</string>
+    <string name="video_data">视频</string>
     <string name="open_source_error">无法打开源文件</string>
     <string name="open_destination_error">无法打开导出位置</string>
     <string name="exported">文件已导出</string>
@@ -39,6 +42,7 @@
     <string name="delete_file">删除采集文件？</string>
     <string name="deleted">文件已删除</string>
     <string name="delete_error">删除失败</string>
+    <string name="create_file_error">无法创建视频文件</string>
     <string name="recording">正在采集</string>
     <string name="background_recording">切到后台后继续采集</string>
     <string name="wifi_data">Wi‑Fi 数据</string>

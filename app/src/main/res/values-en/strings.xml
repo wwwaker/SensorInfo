@@ -26,6 +26,9 @@
     <string name="check_location">Check location permission and the system location setting</string>
     <string name="no_camera">No video recording app is available</string>
     <string name="no_video_result">The camera returned no file. Check your gallery</string>
+    <string name="no_video_player">No video player is available on this device</string>
+    <string name="video_saved">Video saved to local recordings</string>
+    <string name="video_data">Video</string>
     <string name="open_source_error">Could not open the source file</string>
     <string name="open_destination_error">Could not open the export destination</string>
     <string name="exported">File exported</string>
@@ -39,6 +42,7 @@
     <string name="delete_file">Delete capture file?</string>
     <string name="deleted">File deleted</string>
     <string name="delete_error">Could not delete the file</string>
+    <string name="create_file_error">Could not create the video file</string>
     <string name="recording">Recording</string>
     <string name="background_recording">Capture continues in the background</string>
     <string name="wifi_data">Wi-Fi data</string>
