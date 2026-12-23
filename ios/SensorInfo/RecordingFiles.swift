@@ -16,14 +16,47 @@ struct RecordingPreview {
 enum RecordingFiles {
     private static let suffix = "_SensorInfo.txt"
 
-    private static func directory() throws -> URL {
+    private static func supportDirectory(named name: String) throws -> URL {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,
             appropriateFor: nil, create: true
         )
-        let directory = support.appendingPathComponent("Recordings", isDirectory: true)
+        let directory = support.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
+    }
+
+    private static func directory() throws -> URL {
+        try supportDirectory(named: "Recordings")
+    }
+
+    static func saveVideo(from temporaryURL: URL) throws -> URL {
+        let directory = try supportDirectory(named: "Videos")
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMddHHmmss"
+        let fileExtension = temporaryURL.pathExtension.isEmpty ? "mov" : temporaryURL.pathExtension
+        let fileName = formatter.string(from: Date()) + "_" + UUID().uuidString + "_SensorInfo." + fileExtension
+        let destination = directory.appendingPathComponent(fileName)
+        try FileManager.default.copyItem(at: temporaryURL, to: destination)
+        return destination
+    }
+
+    static func videos() throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(
+            at: supportDirectory(named: "Videos"),
+            includingPropertiesForKeys: [.creationDateKey],
+            options: .skipsHiddenFiles
+        ).filter { ["mov", "mp4", "m4v"].contains($0.pathExtension.lowercased()) }
+            .sorted {
+                let firstDate = (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+                let secondDate = (try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+                return firstDate > secondDate
+            }
+    }
+
+    static func deleteVideo(_ url: URL) throws {
+        try FileManager.default.removeItem(at: url)
     }
 
     static func create(at date: Date) throws -> (url: URL, handle: FileHandle) {

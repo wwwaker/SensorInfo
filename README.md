@@ -14,10 +14,12 @@ SensorInfo 是一款 Android 数据采集工具，可记录手机传感器、GPS
 
 SensorInfo 源码采用 [MIT 许可证](LICENSE)。
 
-### iOS 前台采集
+### iOS 采集
 
-- 支持 iOS 16 及以上。采集加速度、陀螺仪、磁场、重力、姿态、气压和定位，支持查看实时读数、预览本机记录、分享完整文件和删除记录。切到后台或锁屏时结束采集。
-- 以约 25 Hz 写入最新读数，各传感器更新频率由系统和硬件决定。定位和气压沿用本次采集中最近一次有效读数。导出为兼容 Android 列序和单位的 33 列 UTF-8 TSV，文件名以 `_SensorInfo.txt` 结尾，无表头，使用 CRLF 换行。缺失值和光照列填零。iOS 版不生成周边 Wi‑Fi 文件。
+- 支持 iOS 16 及以上。可选择加速度、陀螺仪、磁场、重力、姿态、气压和定位，以 5、10、25 或 50 Hz 采集。应用也显示设备电量，可用摄像头录制视频并保存到本机。
+- 可选择仅前台采集，或开启后台定位采集。后台模式由用户在应用内启用，使用系统定位后台服务和定位指示。定位未授权时无法持续后台采集。系统终止应用、关闭定位或系统中断时，持续性无法保证。
+- 记录文件可预览、分享和删除。传感器记录沿用 Android 的 33 列 UTF-8 TSV 列序和单位，文件名以 `_SensorInfo.txt` 结尾，无表头，使用 CRLF 换行。缺失值和光照列填零。iOS 版不生成周边 Wi‑Fi 文件。
+- iOS 常规应用接口不提供环境光、环境温度传感器读数或周边 Wi‑Fi 扫描，原始 GPS 卫星数量也不可读。SensorKit 数据需要 Apple 授予研究用途 entitlement。
 - 在 Mac 上用 Xcode 打开 `ios/SensorInfo.xcodeproj`，选择 `SensorInfo` scheme。模拟器可检查界面和文件操作。真机运行需在 Signing & Capabilities 选择自己的 Team，可用真机检查传感器和定位权限。
 - Windows 可通过 WSL 运行可移植测试。iOS 工程的编译由 macOS GitHub Actions 工作流检查。
 - 在 Ubuntu WSL 中配置好 Swift、Darwin SDK 和 `zip` 后，从 `ios` 目录运行 `SENSORINFO_BUILD_IOS_APP=1 xtool dev build --configuration release --ipa`，生成 `ios/xtool/SensorInfo.ipa`。用于真机安装时需另行签名。
@@ -36,4 +38,4 @@ The SensorInfo source code is licensed under the [MIT License](LICENSE).
 
 ### iOS foreground recording
 
-Open `ios/SensorInfo.xcodeproj` in Xcode on macOS. The iOS 16+ app records motion, pressure, and location while in the foreground and exports Android-compatible 33-column TSV files. Use a real device to verify sensor readings and permissions. The macOS CI workflow runs the TSV tests and builds the simulator app.
+Open `ios/SensorInfo.xcodeproj` in Xcode on macOS. The iOS 16+ app lets users select motion and location sources and a 5, 10, 25, or 50 Hz sampling rate. It can display battery status, record video, and optionally continue a user-started location capture in the background. Background location depends on system authorization and execution and is not guaranteed after termination or interruption. Sensor logs retain Android-compatible 33-column TSV ordering. iOS does not expose nearby Wi-Fi scans, ambient light, ambient temperature, or raw GNSS satellite counts to regular apps. SensorKit requires an Apple research entitlement. Use a real device to verify camera, sensor, location, and background behavior. The macOS CI workflow runs the TSV tests and builds the simulator app.

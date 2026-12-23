@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct SensorInfoApp: App {
@@ -9,8 +10,9 @@ struct SensorInfoApp: App {
         WindowGroup {
             CaptureView(capture: capture)
                 .onChange(of: scenePhase) { phase in
-                    // Permission prompts also make the scene inactive. Stop only in the background.
-                    if phase == .background { capture.stop(enteredBackground: true) }
+                    if phase == .background && !capture.backgroundCaptureActive {
+                        capture.stop(enteredBackground: true)
+                    }
                 }
         }
     }
@@ -19,22 +21,100 @@ struct SensorInfoApp: App {
 private struct CaptureView: View {
     @ObservedObject var capture: CaptureController
     @State private var recordingToDelete: Recording?
+    @State private var cameraPresented = false
+    @State private var videos: [URL] = []
+    @AppStorage("capture.sampleRate") private var sampleRate = 25
+    @AppStorage("capture.acceleration") private var recordsAcceleration = true
+    @AppStorage("capture.gyroscope") private var recordsGyroscope = true
+    @AppStorage("capture.magnetic") private var recordsMagnetic = true
+    @AppStorage("capture.gravity") private var recordsGravity = true
+    @AppStorage("capture.attitude") private var recordsAttitude = true
+    @AppStorage("capture.pressure") private var recordsPressure = true
+    @AppStorage("capture.location") private var recordsLocation = true
+    @AppStorage("capture.background") private var recordsInBackground = false
 
     var body: some View {
         NavigationStack {
             List {
-                Section("前台采集") {
+                Section("采集") {
                     LabeledContent("状态", value: capture.isRecording ? "采集中" : "已停止")
                     LabeledContent("本次记录行数", value: capture.rowCount.formatted())
+                    LabeledContent("电池", value: capture.batteryStatus)
+                    if capture.backgroundCaptureActive {
+                        Label("后台定位采集已启用", systemImage: "location.fill")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if capture.stoppedInBackground {
                         Text("应用进入后台，记录已结束。").foregroundStyle(.secondary)
                     }
                     Button {
-                        if capture.isRecording { capture.stop() } else { capture.start() }
+                        if capture.isRecording {
+                            capture.stop()
+                        } else {
+                            capture.start(
+                                selection: CaptureSelection(
+                                    acceleration: recordsAcceleration,
+                                    gyroscope: recordsGyroscope,
+                                    magnetic: recordsMagnetic,
+                                    gravity: recordsGravity,
+                                    attitude: recordsAttitude,
+                                    pressure: recordsPressure,
+                                    location: recordsLocation
+                                ),
+                                sampleRate: sampleRate,
+                                continuesInBackground: recordsInBackground
+                            )
+                        }
                     } label: {
                         Label(capture.isRecording ? "停止采集" : "开始采集",
                               systemImage: capture.isRecording ? "stop.circle" : "record.circle")
                     }
+                }
+                Section("采集设置 · 下次开始时生效") {
+                    Picker("采样频率", selection: $sampleRate) {
+                        ForEach([5, 10, 25, 50], id: \.self) { rate in
+                            Text("\(rate) Hz").tag(rate)
+                        }
+                    }
+                    Toggle("加速度", isOn: $recordsAcceleration)
+                    Toggle("陀螺仪", isOn: $recordsGyroscope)
+                    Toggle("磁场", isOn: $recordsMagnetic)
+                    Toggle("重力", isOn: $recordsGravity)
+                    Toggle("姿态角", isOn: $recordsAttitude)
+                    Toggle("气压", isOn: $recordsPressure)
+                    Toggle("定位", isOn: $recordsLocation)
+                    Toggle("进入后台后继续采集", isOn: $recordsInBackground)
+                        .disabled(!recordsLocation)
+                    Text("后台采集依赖定位权限和系统后台定位服务，状态栏会显示定位指示。停止采集或关闭定位后，记录结束。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("录像") {
+                    if CameraCaptureView.isAvailable {
+                        Button {
+                            cameraPresented = true
+                        } label: {
+                            Label("录制视频", systemImage: "video")
+                        }
+                    } else {
+                        Text("此设备没有可用的摄像头").foregroundStyle(.secondary)
+                    }
+                    if videos.isEmpty {
+                        Text("暂无已保存的录像").foregroundStyle(.secondary)
+                    }
+                    ForEach(videos, id: \.self) { videoURL in
+                        ShareLink(item: videoURL) {
+                            Label(videoURL.lastPathComponent, systemImage: "square.and.arrow.up")
+                        }
+                        .swipeActions(allowsFullSwipe: false) {
+                            Button("删除", role: .destructive) {
+                                deleteVideo(videoURL)
+                            }
+                        }
+                    }
+                }
+                Section("平台可用性") {
+                    Text("iOS 不提供通用的环境光、环境温度传感器和周边 Wi‑Fi 扫描接口。对应列仍按兼容格式写入，当前填零或不生成 Wi‑Fi 文件。")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     let row = capture.readings
@@ -71,6 +151,20 @@ private struct CaptureView: View {
                 }
             }
             .navigationTitle("SensorInfo")
+            .task { refreshVideos() }
+            .sheet(isPresented: $cameraPresented) {
+                CameraCaptureView { temporaryURL in
+                    cameraPresented = false
+                    guard let temporaryURL else { return }
+                    do {
+                        _ = try RecordingFiles.saveVideo(from: temporaryURL)
+                        refreshVideos()
+                    } catch {
+                        capture.errorMessage = "保存录像失败：" + error.localizedDescription
+                    }
+                }
+                .ignoresSafeArea()
+            }
             .alert("记录错误", isPresented: Binding(
                 get: { capture.errorMessage != nil },
                 set: { if !$0 { capture.errorMessage = nil } }
@@ -94,6 +188,23 @@ private struct CaptureView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text(value ?? "—").monospacedDigit()
+        }
+    }
+
+    private func refreshVideos() {
+        do {
+            videos = try RecordingFiles.videos()
+        } catch {
+            capture.errorMessage = "无法读取录像列表：" + error.localizedDescription
+        }
+    }
+
+    private func deleteVideo(_ url: URL) {
+        do {
+            try RecordingFiles.deleteVideo(url)
+            refreshVideos()
+        } catch {
+            capture.errorMessage = "无法删除录像：" + error.localizedDescription
         }
     }
 

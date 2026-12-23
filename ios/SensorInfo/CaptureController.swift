@@ -2,6 +2,17 @@ import Combine
 import CoreLocation
 import CoreMotion
 import Foundation
+import UIKit
+
+struct CaptureSelection {
+    var acceleration = true
+    var gyroscope = true
+    var magnetic = true
+    var gravity = true
+    var attitude = true
+    var pressure = true
+    var location = true
+}
 
 // The UI, timer, Core Location delegate and altimeter callback all run on the main thread.
 final class CaptureController: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -11,6 +22,8 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
     @Published private(set) var recordings: [Recording] = []
     @Published private(set) var locationStatus = "未开始采集"
     @Published private(set) var stoppedInBackground = false
+    @Published private(set) var backgroundCaptureActive = false
+    @Published private(set) var batteryStatus = "电池信息不可用"
     @Published var errorMessage: String?
 
     private let motion = CMMotionManager()
@@ -24,7 +37,10 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
     private var latestLocation: LocationReading?
     private var lastLocationDate: Date?
     private var locationStarted = false
-    private static let interval = 1.0 / 25.0
+    private var backgroundCaptureRequested = false
+    private var selection = CaptureSelection()
+    private var batteryObservers: [NSObjectProtocol] = []
+    private var sampleRate = 25
     private static let accelerationFactor = -9.80665
 
     override init() {
@@ -32,11 +48,33 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyBest
         location.distanceFilter = kCLDistanceFilterNone
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        batteryObservers = [
+            UIDevice.batteryLevelDidChangeNotification,
+            UIDevice.batteryStateDidChangeNotification
+        ].map { notification in
+            NotificationCenter.default.addObserver(
+                forName: notification, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.refreshBatteryStatus()
+            }
+        }
+        refreshBatteryStatus()
         refreshRecordings()
     }
 
-    func start() {
+    deinit {
+        batteryObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        UIDevice.current.isBatteryMonitoringEnabled = false
+    }
+
+    func start(selection: CaptureSelection, sampleRate: Int, continuesInBackground: Bool) {
         guard !isRecording else { return }
+        guard selection.acceleration || selection.gyroscope || selection.magnetic
+                || selection.gravity || selection.attitude || selection.pressure || selection.location else {
+            errorMessage = "请至少选择一个采集项。"
+            return
+        }
         do {
             activeFile = try RecordingFiles.create(at: Date())
         } catch {
@@ -46,6 +84,10 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
 
         let session = UUID()
         activeSession = session
+        self.selection = selection
+        self.sampleRate = [5, 10, 25, 50].contains(sampleRate) ? sampleRate : 25
+        backgroundCaptureRequested = selection.location && continuesInBackground
+        backgroundCaptureActive = false
         bytesWritten = 0
         rowCount = 0
         pressure = nil
@@ -55,33 +97,38 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
         stoppedInBackground = false
         isRecording = true
 
-        if motion.isAccelerometerAvailable {
-            motion.accelerometerUpdateInterval = Self.interval
+        let interval = 1.0 / Double(self.sampleRate)
+        if selection.acceleration && motion.isAccelerometerAvailable {
+            motion.accelerometerUpdateInterval = interval
             motion.startAccelerometerUpdates()
         }
-        if motion.isGyroAvailable {
-            motion.gyroUpdateInterval = Self.interval
+        if selection.gyroscope && motion.isGyroAvailable {
+            motion.gyroUpdateInterval = interval
             motion.startGyroUpdates()
         }
-        if motion.isMagnetometerAvailable {
-            motion.magnetometerUpdateInterval = Self.interval
+        if (selection.magnetic || selection.attitude) && motion.isMagnetometerAvailable {
+            motion.magnetometerUpdateInterval = interval
             motion.startMagnetometerUpdates()
         }
-        if motion.isDeviceMotionAvailable {
-            motion.deviceMotionUpdateInterval = Self.interval
+        if (selection.gravity || selection.attitude) && motion.isDeviceMotionAvailable {
+            motion.deviceMotionUpdateInterval = interval
             motion.startDeviceMotionUpdates(using: .xArbitraryZVertical)
         }
-        if CMAltimeter.isRelativeAltitudeAvailable() {
+        if selection.pressure && CMAltimeter.isRelativeAltitudeAvailable() {
             altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
                 guard let self, self.activeSession == session else { return }
                 self.pressure = data.map { $0.pressure.doubleValue * 10 } // kPa to hPa
             }
         }
-        updateLocationAuthorization()
-        if location.authorizationStatus == .notDetermined {
-            location.requestWhenInUseAuthorization()
+        if selection.location {
+            updateLocationAuthorization()
+            if location.authorizationStatus == .notDetermined {
+                location.requestWhenInUseAuthorization()
+            }
+        } else {
+            locationStatus = "本次采集未启用定位"
         }
-        let timer = Timer(timeInterval: Self.interval, target: self, selector: #selector(writeRow),
+        let timer = Timer(timeInterval: interval, target: self, selector: #selector(writeRow),
                           userInfo: nil, repeats: true)
         timer.tolerance = 0.004
         RunLoop.main.add(timer, forMode: .common)
@@ -99,7 +146,11 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
         motion.stopDeviceMotionUpdates()
         altimeter.stopRelativeAltitudeUpdates()
         location.stopUpdatingLocation()
+        location.allowsBackgroundLocationUpdates = false
+        location.showsBackgroundLocationIndicator = false
         locationStarted = false
+        backgroundCaptureRequested = false
+        backgroundCaptureActive = false
         locationStatus = "已停止定位"
         do {
             try activeFile?.handle.close()
@@ -115,23 +166,28 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
     @objc private func writeRow() {
         guard let handle = activeFile?.handle else { return }
         let timestamp = Date().timeIntervalSince1970
-        let acceleration = motion.accelerometerData.map {
+        let acceleration = selection.acceleration ? motion.accelerometerData.map {
             SIMD3($0.acceleration.x, $0.acceleration.y, $0.acceleration.z) * Self.accelerationFactor
-        }
-        let gravity = motion.deviceMotion.map {
+        } : nil
+        let deviceGravity = motion.deviceMotion.map {
             SIMD3($0.gravity.x, $0.gravity.y, $0.gravity.z) * Self.accelerationFactor
         }
-        let gyro = motion.gyroData.map {
+        let gravity = selection.gravity ? deviceGravity : nil
+        let gyro = selection.gyroscope ? motion.gyroData.map {
             SIMD3($0.rotationRate.x, $0.rotationRate.y, $0.rotationRate.z)
-        }
-        let magnetic = motion.magnetometerData.map {
+        } : nil
+        let deviceMagnetic = motion.magnetometerData.map {
             SIMD3($0.magneticField.x, $0.magneticField.y, $0.magneticField.z)
         }
-        let attitude = gravity.flatMap { gravity in
-            magnetic.flatMap { SensorAttitude(gravity: gravity, magnetic: $0) }
+        let magnetic = selection.magnetic ? deviceMagnetic : nil
+        let attitude = selection.attitude ? deviceGravity.flatMap { gravity in
+            deviceMagnetic.flatMap { SensorAttitude(gravity: gravity, magnetic: $0) }
         }
+        : nil
         let row = SensorRow(acceleration: acceleration, gyroscope: gyro, magnetic: magnetic,
-                            gravity: gravity, attitude: attitude, pressure: pressure, location: latestLocation)
+                            gravity: gravity, attitude: attitude,
+                            pressure: selection.pressure ? pressure : nil,
+                            location: selection.location ? latestLocation : nil)
         let data = Data(row.tsv(timestampMillis: Int64(timestamp * 1000)).utf8)
         do {
             try handle.write(contentsOf: data)
@@ -172,6 +228,10 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
         switch location.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
             guard !locationStarted else { return }
+            location.allowsBackgroundLocationUpdates = backgroundCaptureRequested
+            location.showsBackgroundLocationIndicator = backgroundCaptureRequested
+            location.pausesLocationUpdatesAutomatically = !backgroundCaptureRequested
+            backgroundCaptureActive = backgroundCaptureRequested
             locationStatus = "等待定位"
             locationStarted = true
             location.startUpdatingLocation()
@@ -180,6 +240,7 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
         case .denied, .restricted:
             location.stopUpdatingLocation()
             locationStarted = false
+            backgroundCaptureActive = false
             latestLocation = nil
             lastLocationDate = nil
             locationStatus = "未获得定位权限，可在系统设置中开启"
@@ -205,5 +266,23 @@ final class CaptureController: NSObject, ObservableObject, CLLocationManagerDele
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard isRecording, locationStarted else { return }
         locationStatus = latestLocation == nil ? "暂未获取定位" : "暂未更新定位，沿用最近一次读数"
+    }
+
+    private func refreshBatteryStatus() {
+        let device = UIDevice.current
+        guard device.batteryLevel >= 0 else {
+            batteryStatus = "电池信息不可用"
+            return
+        }
+        let level = Int((device.batteryLevel * 100).rounded())
+        let state: String
+        switch device.batteryState {
+        case .charging: state = " · 充电中"
+        case .full: state = " · 已充满"
+        case .unplugged: state = " · 未充电"
+        case .unknown: state = ""
+        @unknown default: state = ""
+        }
+        batteryStatus = "\(level)%\(state)"
     }
 }
