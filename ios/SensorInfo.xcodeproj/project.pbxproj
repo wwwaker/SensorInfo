@@ -1,0 +1,196 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+        8122455C0000000000000001 /* Project object */ = {
+            isa = PBXProject;
+            attributes = {
+                LastSwiftUpdateCheck = 1600;
+                LastUpgradeCheck = 1600;
+            };
+            buildConfigurationList = 8122455C0000000000000002;
+            compatibilityVersion = "Xcode 14.0";
+            developmentRegion = "zh-Hans";
+            hasScannedForEncodings = 0;
+            knownRegions = ("zh-Hans", Base);
+            mainGroup = 8122455C0000000000000003;
+            productRefGroup = 8122455C0000000000000004;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (8122455C0000000000000005 /* SensorInfo */);
+        };
+        8122455C0000000000000002 /* Project configurations */ = {
+            isa = XCConfigurationList;
+            buildConfigurations = (8122455C0000000000000014, 8122455C0000000000000015);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        8122455C0000000000000003 /* Main group */ = {
+            isa = PBXGroup;
+            children = (8122455C0000000000000009, 8122455C000000000000000A, 8122455C0000000000000004);
+            sourceTree = "<group>";
+        };
+        8122455C0000000000000004 /* Products */ = {
+            isa = PBXGroup;
+            children = (8122455C0000000000000008 /* SensorInfo.app */);
+            name = Products;
+            sourceTree = "<group>";
+        };
+        8122455C0000000000000005 /* SensorInfo */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = 8122455C0000000000000006;
+            buildPhases = (8122455C0000000000000007 /* Sources */);
+            buildRules = ();
+            dependencies = ();
+            name = SensorInfo;
+            productName = SensorInfo;
+            productReference = 8122455C0000000000000008;
+            productType = "com.apple.product-type.application";
+        };
+        8122455C0000000000000006 /* Target configurations */ = {
+            isa = XCConfigurationList;
+            buildConfigurations = (8122455C0000000000000016, 8122455C0000000000000017);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        8122455C0000000000000007 /* Sources */ = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (8122455C0000000000000010, 8122455C0000000000000011,
+                     8122455C0000000000000012, 8122455C0000000000000013,
+                     8122455C0000000000000019);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        8122455C0000000000000008 /* SensorInfo.app */ = {
+            isa = PBXFileReference;
+            explicitFileType = wrapper.application;
+            includeInIndex = 0;
+            path = SensorInfo.app;
+            sourceTree = BUILT_PRODUCTS_DIR;
+        };
+        8122455C0000000000000009 /* SensorInfo */ = {
+            isa = PBXGroup;
+            children = (8122455C000000000000000B, 8122455C000000000000000C, 8122455C000000000000000D,
+                        8122455C000000000000000F, 8122455C0000000000000018);
+            path = SensorInfo;
+            sourceTree = "<group>";
+        };
+        8122455C000000000000000A /* SensorInfoCore */ = {
+            isa = PBXGroup;
+            children = (8122455C000000000000000E /* SensorRow.swift */);
+            name = SensorInfoCore;
+            path = Sources/SensorInfoCore;
+            sourceTree = "<group>";
+        };
+        8122455C000000000000000B /* SensorInfoApp.swift */ = {
+            isa = PBXFileReference;
+            lastKnownFileType = sourcecode.swift;
+            path = SensorInfoApp.swift;
+            sourceTree = "<group>";
+        };
+        8122455C000000000000000C /* CaptureController.swift */ = {
+            isa = PBXFileReference;
+            lastKnownFileType = sourcecode.swift;
+            path = CaptureController.swift;
+            sourceTree = "<group>";
+        };
+        8122455C000000000000000D /* RecordingFiles.swift */ = {
+            isa = PBXFileReference;
+            lastKnownFileType = sourcecode.swift;
+            path = RecordingFiles.swift;
+            sourceTree = "<group>";
+        };
+        8122455C000000000000000E /* SensorRow.swift */ = {
+            isa = PBXFileReference;
+            lastKnownFileType = sourcecode.swift;
+            path = SensorRow.swift;
+            sourceTree = "<group>";
+        };
+        8122455C000000000000000F /* Info.plist */ = {
+            isa = PBXFileReference;
+            lastKnownFileType = text.plist.xml;
+            path = Info.plist;
+            sourceTree = "<group>";
+        };
+        8122455C0000000000000010 /* SensorInfoApp.swift in Sources */ = {
+            isa = PBXBuildFile; fileRef = 8122455C000000000000000B;
+        };
+        8122455C0000000000000011 /* CaptureController.swift in Sources */ = {
+            isa = PBXBuildFile; fileRef = 8122455C000000000000000C;
+        };
+        8122455C0000000000000012 /* RecordingFiles.swift in Sources */ = {
+            isa = PBXBuildFile; fileRef = 8122455C000000000000000D;
+        };
+        8122455C0000000000000013 /* SensorRow.swift in Sources */ = {
+            isa = PBXBuildFile; fileRef = 8122455C000000000000000E;
+        };
+        8122455C0000000000000014 /* Project Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CLANG_ENABLE_MODULES = YES;
+                DEBUG_INFORMATION_FORMAT = dwarf;
+                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+                SDKROOT = iphoneos;
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+                SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+            };
+            name = Debug;
+        };
+        8122455C0000000000000015 /* Project Release */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CLANG_ENABLE_MODULES = YES;
+                DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+                SDKROOT = iphoneos;
+                SWIFT_COMPILATION_MODE = wholemodule;
+            };
+            name = Release;
+        };
+        8122455C0000000000000016 /* Target Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                CURRENT_PROJECT_VERSION = 2;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_FILE = SensorInfo/Info.plist;
+                MARKETING_VERSION = 1.1;
+                PRODUCT_BUNDLE_IDENTIFIER = com.sensorinfo.ios;
+                PRODUCT_NAME = SensorInfo;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Debug;
+        };
+        8122455C0000000000000017 /* Target Release */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                CURRENT_PROJECT_VERSION = 2;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_FILE = SensorInfo/Info.plist;
+                MARKETING_VERSION = 1.1;
+                PRODUCT_BUNDLE_IDENTIFIER = com.sensorinfo.ios;
+                PRODUCT_NAME = SensorInfo;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Release;
+        };
+        8122455C0000000000000018 /* CameraCaptureView.swift */ = {
+            isa = PBXFileReference;
+            lastKnownFileType = sourcecode.swift;
+            path = CameraCaptureView.swift;
+            sourceTree = "<group>";
+        };
+        8122455C0000000000000019 /* CameraCaptureView.swift in Sources */ = {
+            isa = PBXBuildFile;
+            fileRef = 8122455C0000000000000018;
+        };
+    };
+    rootObject = 8122455C0000000000000001 /* Project object */;
+}

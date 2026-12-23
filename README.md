@@ -4,24 +4,32 @@
 
 ## 简体中文
 
-SensorInfo 是一款 Android 数据采集工具，可记录手机传感器、GPS 定位和周边 Wi‑Fi 数据。支持 Android 6.0 及以上版本。
+SensorInfo 是一款 Android 和 iOS 数据采集应用。Android 支持 6.0 及以上版本，iOS 支持 16 及以上版本。当前版本为 **v1.1**。
 
-- **采集设置**可单独勾选采集项，默认全部启用。开始采集后，切到后台仍可继续记录。
-- **采集终端**在同一页实时显示运动与姿态、环境、GPS、Wi‑Fi 和电池信息。
-- **数据文件**保存在本机。可查看最近或全部记录，通过文件右侧菜单导出、分享或删除。
-- **录像**可调用系统相机，录制完成后选择保存位置。
-- **界面语言**可在首页的设置菜单中切换简体中文和英语。
+### 功能
+
+- 可选择采集项和采样频率，记录运动与姿态、气压、定位及周边 Wi‑Fi 数据。
+- 采集时可查看实时读数和设备电量，并支持后台采集。
+- 采集记录保存在应用本机目录，传感器数据采用 TSV 格式，可预览、导出、分享或删除。
+- 可使用摄像头录像，视频保存在本机，并可预览、导出、分享或删除。
+- 支持简体中文和英语界面切换。
+
+受 API 限制，iOS 暂不支持环境光、环境温度、周边 Wi‑Fi 扫描及 GPS 卫星数量采集。后台采集也受系统限制。
 
 SensorInfo 源码采用 [MIT 许可证](LICENSE)。
 
 ## English
 
-SensorInfo is an Android tool for recording motion and environmental sensor readings, GPS fixes, and nearby Wi-Fi access points. It supports Android 6.0 and later.
+SensorInfo is a data collection app for Android and iOS. It supports Android 6.0 and later, and iOS 16 and later. The current version is **v1.1**.
 
-- Choose what to record. All sources are enabled by default, and recording continues when the app moves to the background.
-- Open **Live readings** to see motion, orientation, environmental, GPS, Wi-Fi, and battery information on one page.
-- Browse files saved on the device, and export, share, or delete individual files. Sensor logs follow the legacy 33-column TSV format, with Wi-Fi results in a separate text file.
-- Record video with the system camera and choose where to save it.
-- Switch between Simplified Chinese and English from Settings on the home screen.
+### Features
+
+- Choose data sources and sampling rates to record motion and orientation, pressure, location, and nearby Wi-Fi.
+- View live readings and battery status while recording, with background recording support.
+- Sensor records are saved locally in a compatible 33-column TSV format. Preview, export, share, or delete them in the app.
+- Record video with the camera. Videos are saved locally and can be previewed, exported, shared, or deleted.
+- Switch the interface between Simplified Chinese and English.
+
+Due to API limits, iOS does not currently support ambient light or temperature collection, nearby Wi-Fi scanning, or GPS satellite counts. Background recording is also subject to system limits.
 
 The SensorInfo source code is licensed under the [MIT License](LICENSE).

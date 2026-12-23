@@ -1,0 +1,4 @@
+version: 1
+bundleID: com.sensorinfo.ios
+infoPath: SensorInfo/Info.plist
+skipLSP: true
