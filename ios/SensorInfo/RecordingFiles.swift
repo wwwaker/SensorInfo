@@ -4,8 +4,14 @@ struct Recording: Identifiable {
     let url: URL
     let date: Date
     let size: Int64
+    let kind: Kind
 
     var id: URL { url }
+
+    enum Kind: Equatable {
+        case sensor
+        case video
+    }
 }
 
 struct RecordingPreview {
@@ -30,8 +36,12 @@ enum RecordingFiles {
         try supportDirectory(named: "Recordings")
     }
 
+    private static func videoDirectory() throws -> URL {
+        try supportDirectory(named: "Videos")
+    }
+
     static func saveVideo(from temporaryURL: URL) throws -> URL {
-        let directory = try supportDirectory(named: "Videos")
+        let directory = try videoDirectory()
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMddHHmmss"
@@ -40,23 +50,6 @@ enum RecordingFiles {
         let destination = directory.appendingPathComponent(fileName)
         try FileManager.default.copyItem(at: temporaryURL, to: destination)
         return destination
-    }
-
-    static func videos() throws -> [URL] {
-        try FileManager.default.contentsOfDirectory(
-            at: supportDirectory(named: "Videos"),
-            includingPropertiesForKeys: [.creationDateKey],
-            options: .skipsHiddenFiles
-        ).filter { ["mov", "mp4", "m4v"].contains($0.pathExtension.lowercased()) }
-            .sorted {
-                let firstDate = (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-                let secondDate = (try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-                return firstDate > secondDate
-            }
-    }
-
-    static func deleteVideo(_ url: URL) throws {
-        try FileManager.default.removeItem(at: url)
     }
 
     static func create(at date: Date) throws -> (url: URL, handle: FileHandle) {
@@ -82,16 +75,33 @@ enum RecordingFiles {
 
     static func list(excluding activeURL: URL?) throws -> [Recording] {
         let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
-        let urls = try FileManager.default.contentsOfDirectory(
+        let sensorURLs = try FileManager.default.contentsOfDirectory(
             at: directory(), includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
         )
+        let videoURLs = try FileManager.default.contentsOfDirectory(
+            at: videoDirectory(), includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
+        )
+        let sensorRecordings = try recordings(from: sensorURLs, excluding: activeURL, kind: .sensor) {
+            $0.lastPathComponent.hasSuffix(suffix)
+        }
+        let videoRecordings = try recordings(from: videoURLs, excluding: activeURL, kind: .video) {
+            ["mov", "mp4", "m4v"].contains($0.pathExtension.lowercased())
+        }
+        return (sensorRecordings + videoRecordings).sorted { $0.date > $1.date }
+    }
+
+    private static func recordings(
+        from urls: [URL], excluding activeURL: URL?, kind: Recording.Kind,
+        matching predicate: (URL) -> Bool
+    ) throws -> [Recording] {
+        let keys: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         return try urls.compactMap { url -> Recording? in
-            guard url != activeURL, url.lastPathComponent.hasSuffix(suffix) else { return nil }
+            guard url != activeURL, predicate(url) else { return nil }
             let values = try url.resourceValues(forKeys: keys)
             guard values.isRegularFile == true else { return nil }
             return Recording(url: url, date: values.creationDate ?? values.contentModificationDate ?? .distantPast,
-                             size: Int64(values.fileSize ?? 0))
-        }.sorted { $0.date > $1.date }
+                             size: Int64(values.fileSize ?? 0), kind: kind)
+        }
     }
 
     static func preview(_ url: URL) throws -> RecordingPreview {

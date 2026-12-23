@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 import UIKit
 
@@ -22,7 +23,6 @@ private struct CaptureView: View {
     @ObservedObject var capture: CaptureController
     @State private var recordingToDelete: Recording?
     @State private var cameraPresented = false
-    @State private var videos: [URL] = []
     @AppStorage("capture.sampleRate") private var sampleRate = 25
     @AppStorage("capture.acceleration") private var recordsAcceleration = true
     @AppStorage("capture.gyroscope") private var recordsGyroscope = true
@@ -98,19 +98,6 @@ private struct CaptureView: View {
                     } else {
                         Text("此设备没有可用的摄像头").foregroundStyle(.secondary)
                     }
-                    if videos.isEmpty {
-                        Text("暂无已保存的录像").foregroundStyle(.secondary)
-                    }
-                    ForEach(videos, id: \.self) { videoURL in
-                        ShareLink(item: videoURL) {
-                            Label(videoURL.lastPathComponent, systemImage: "square.and.arrow.up")
-                        }
-                        .swipeActions(allowsFullSwipe: false) {
-                            Button("删除", role: .destructive) {
-                                deleteVideo(videoURL)
-                            }
-                        }
-                    }
                 }
                 Section("平台可用性") {
                     Text("iOS 不提供通用的环境光、环境温度传感器和周边 Wi‑Fi 扫描接口。对应列仍按兼容格式写入，当前填零或不生成 Wi‑Fi 文件。")
@@ -139,8 +126,12 @@ private struct CaptureView: View {
                             RecordingDetail(recording: recording)
                         } label: {
                             VStack(alignment: .leading) {
-                                Text(recording.date.formatted(date: .abbreviated, time: .standard))
-                                Text(ByteCountFormatter.string(fromByteCount: recording.size, countStyle: .file))
+                                Label(recording.url.lastPathComponent,
+                                      systemImage: recording.kind == .video ? "video" : "doc.text")
+                                    .lineLimit(1)
+                                Text(recording.date.formatted(date: .abbreviated, time: .standard)
+                                     + " · "
+                                     + ByteCountFormatter.string(fromByteCount: recording.size, countStyle: .file))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -151,14 +142,13 @@ private struct CaptureView: View {
                 }
             }
             .navigationTitle("SensorInfo")
-            .task { refreshVideos() }
             .sheet(isPresented: $cameraPresented) {
                 CameraCaptureView { temporaryURL in
                     cameraPresented = false
                     guard let temporaryURL else { return }
                     do {
                         _ = try RecordingFiles.saveVideo(from: temporaryURL)
-                        refreshVideos()
+                        capture.refreshRecordings()
                     } catch {
                         capture.errorMessage = "保存录像失败：" + error.localizedDescription
                     }
@@ -191,23 +181,6 @@ private struct CaptureView: View {
         }
     }
 
-    private func refreshVideos() {
-        do {
-            videos = try RecordingFiles.videos()
-        } catch {
-            capture.errorMessage = "无法读取录像列表：" + error.localizedDescription
-        }
-    }
-
-    private func deleteVideo(_ url: URL) {
-        do {
-            try RecordingFiles.deleteVideo(url)
-            refreshVideos()
-        } catch {
-            capture.errorMessage = "无法删除录像：" + error.localizedDescription
-        }
-    }
-
     private func vector(_ value: SIMD3<Double>?) -> String? {
         value.map { [number($0.x), number($0.y), number($0.z)].joined(separator: " / ") }
     }
@@ -221,12 +194,26 @@ private struct RecordingDetail: View {
     let recording: Recording
     @State private var preview: RecordingPreview?
     @State private var previewError: String?
+    @State private var videoPlayer: AVPlayer?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(recording.url.lastPathComponent).font(.footnote).textSelection(.enabled)
-            ShareLink(item: recording.url) { Label("分享完整记录", systemImage: "square.and.arrow.up") }
-            if let preview {
+            ShareLink(item: recording.url) {
+                Label(recording.kind == .video ? "导出或分享视频" : "分享完整记录",
+                      systemImage: "square.and.arrow.up")
+            }
+            if recording.kind == .video {
+                if let videoPlayer {
+                    VideoPlayer(player: videoPlayer)
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                } else if let previewError {
+                    Text(previewError).foregroundStyle(.secondary)
+                } else {
+                    ProgressView()
+                }
+            } else if let preview {
                 if preview.truncated {
                     Text("仅预览文件开头的完整行。").font(.footnote).foregroundStyle(.secondary)
                 }
@@ -250,11 +237,16 @@ private struct RecordingDetail: View {
         .navigationTitle("记录预览")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            do {
-                preview = try RecordingFiles.preview(recording.url)
-            } catch {
-                previewError = "无法读取记录：" + error.localizedDescription
+            if recording.kind == .video {
+                videoPlayer = AVPlayer(url: recording.url)
+            } else {
+                do {
+                    preview = try RecordingFiles.preview(recording.url)
+                } catch {
+                    previewError = "无法读取记录：" + error.localizedDescription
+                }
             }
         }
+        .onDisappear { videoPlayer?.pause() }
     }
 }
