@@ -2,3 +2,7 @@
 **/build/
 .idea/
 *.iml
+/ios/.build/
+/ios/.swiftpm/
+/ios/xtool/
+/ios/**/xcuserdata/
