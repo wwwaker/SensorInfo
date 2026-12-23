@@ -273,14 +273,24 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         }
         Date now = new Date();
         String session = new SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(now);
-        if (new File(directory, session + "_SensorInfo.txt").exists()
-                || new File(directory, session + "_APInfo.txt").exists()) {
+        boolean recordsSensorData = false;
+        for (CaptureOptions option : options) {
+            if (option != CaptureOptions.WIFI && option != CaptureOptions.ATTITUDE) {
+                recordsSensorData = true;
+                break;
+            }
+        }
+        boolean recordsWifiData = options.contains(CaptureOptions.WIFI);
+        File sensorCandidate = new File(directory, session + "_SensorInfo.txt");
+        File wifiCandidate = new File(directory, session + "_APInfo.txt");
+        if (sensorCandidate.exists() || wifiCandidate.exists()) {
             session = new SimpleDateFormat("yyyyMMddHHmmss_SSS", Locale.US).format(now);
         }
-        sensorFile = new File(directory, session + "_SensorInfo.txt");
-        wifiFile = new File(directory, session + "_APInfo.txt");
-        sensorWriter = openWriter(sensorFile);
-        wifiWriter = openWriter(wifiFile);
+        sensorFile = recordsSensorData ? new File(directory, session + "_SensorInfo.txt") : null;
+        wifiFile = recordsWifiData
+                ? new File(directory, session + "_APInfo.txt") : null;
+        sensorWriter = sensorFile == null ? null : openWriter(sensorFile);
+        wifiWriter = wifiFile == null ? null : openWriter(wifiFile);
 
         sensorThread = new HandlerThread("sensor-capture");
         sensorThread.start();
@@ -293,7 +303,8 @@ public final class SensorCaptureService extends Service implements SensorEventLi
             registerWifiReceiver();
             startWifiScanLoop();
         }
-        broadcastStatus(localized(R.string.recording_events), sensorFile.getAbsolutePath());
+        broadcastStatus(localized(R.string.recording_events),
+                sensorFile == null ? null : sensorFile.getAbsolutePath());
     }
 
     static File captureDirectory(Context context) {
