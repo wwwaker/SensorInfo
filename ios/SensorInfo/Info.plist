@@ -5,7 +5,7 @@
     <key>CFBundleDisplayName</key>
     <string>SensorInfo</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>1.1</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>采集时可将当前位置、海拔、定位精度、航向和速度写入本机记录文件。启用后台采集时，定位也会在应用切到后台后继续更新。</string>
     <key>NSMotionUsageDescription</key>

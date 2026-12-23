@@ -103,6 +103,9 @@ private struct CaptureView: View {
                     Text("iOS 不提供通用的环境光、环境温度传感器和周边 Wi‑Fi 扫描接口。对应列仍按兼容格式写入，当前填零或不生成 Wi‑Fi 文件。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                Section("关于") {
+                    LabeledContent("版本", value: "v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1")")
+                }
                 Section {
                     let row = capture.readings
                     reading("加速度 · m/s²", vector(row.acceleration))
