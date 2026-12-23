@@ -12,6 +12,8 @@ SensorInfo 是一款 Android 数据采集工具，可记录手机传感器、GPS
 - **录像**可调用系统相机，录制完成后选择保存位置。
 - **界面语言**可在首页的设置菜单中切换简体中文和英语。
 
+SensorInfo 源码采用 [MIT 许可证](LICENSE)。
+
 ## English
 
 SensorInfo is an Android tool for recording motion and environmental sensor readings, GPS fixes, and nearby Wi-Fi access points. It supports Android 6.0 and later.
@@ -21,3 +23,5 @@ SensorInfo is an Android tool for recording motion and environmental sensor read
 - Browse files saved on the device, and export, share, or delete individual files. Sensor logs follow the legacy 33-column TSV format, with Wi-Fi results in a separate text file.
 - Record video with the system camera and choose where to save it.
 - Switch between Simplified Chinese and English from Settings on the home screen.
+
+The SensorInfo source code is licensed under the [MIT License](LICENSE).
