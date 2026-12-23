@@ -59,7 +59,8 @@
             isa = PBXSourcesBuildPhase;
             buildActionMask = 2147483647;
             files = (8122455C0000000000000010, 8122455C0000000000000011,
-                     8122455C0000000000000012, 8122455C0000000000000013);
+                     8122455C0000000000000012, 8122455C0000000000000013,
+                     8122455C0000000000000019);
             runOnlyForDeploymentPostprocessing = 0;
         };
         8122455C0000000000000008 /* SensorInfo.app */ = {
@@ -72,7 +73,7 @@
         8122455C0000000000000009 /* SensorInfo */ = {
             isa = PBXGroup;
             children = (8122455C000000000000000B, 8122455C000000000000000C, 8122455C000000000000000D,
-                        8122455C000000000000000F);
+                        8122455C000000000000000F, 8122455C0000000000000018);
             path = SensorInfo;
             sourceTree = "<group>";
         };
@@ -179,6 +180,16 @@
                 TARGETED_DEVICE_FAMILY = "1,2";
             };
             name = Release;
+        };
+        8122455C0000000000000018 /* CameraCaptureView.swift */ = {
+            isa = PBXFileReference;
+            lastKnownFileType = sourcecode.swift;
+            path = CameraCaptureView.swift;
+            sourceTree = "<group>";
+        };
+        8122455C0000000000000019 /* CameraCaptureView.swift in Sources */ = {
+            isa = PBXBuildFile;
+            fileRef = 8122455C0000000000000018;
         };
     };
     rootObject = 8122455C0000000000000001 /* Project object */;
