@@ -42,7 +42,6 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - uses: android-actions/setup-android@v3
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@v4
       - name: Run Android unit tests and build debug APK
