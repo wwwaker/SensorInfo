@@ -174,7 +174,7 @@ private struct CaptureView: View {
                     }
                 }
                 Section(text("关于")) {
-                    LabeledContent(text("版本"), value: "v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1")")
+                    LabeledContent(text("版本"), value: "v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.1")")
                 }
                 Section {
                     let row = capture.readings

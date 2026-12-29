@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -17,13 +21,47 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android signing tools
+        run: sdkmanager "build-tools;36.0.0"
       - name: Build Android release APK
         run: ./gradlew assembleRelease
-      - name: Prepare Android asset
+      - name: Sign and verify Android asset
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "Required GitHub Actions secret is missing: ${name}" >&2
+              exit 1
+            fi
+          done
+          keystore="$RUNNER_TEMP/sensorinfo-release.keystore"
+          unsigned_apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          signed_apk="dist/SensorInfo-${GITHUB_REF_NAME}-android.apk"
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/SensorInfo-${GITHUB_REF_NAME}-android.apk"
-      - uses: actions/upload-artifact@v4
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$apksigner" sign \
+            --ks "$keystore" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$signed_apk" "$unsigned_apk"
+          verification="$("$apksigner" verify --verbose --print-certs "$signed_apk")"
+          printf '%s\n' "$verification"
+          if ! grep -Fq '7cbdbae744dab9450c12aebaf56a433e66de1ae9c56e1845eac719b74e255fde' <<< "$verification"; then
+            echo 'The signed APK certificate does not match the v1.1 signing certificate.' >&2
+            exit 1
+          fi
+          rm -f "$keystore"
+      - name: Upload Android asset
+        if: success()
+        uses: actions/upload-artifact@v4
         with:
           name: android-release
           path: dist/SensorInfo-${{ github.ref_name }}-android.apk
@@ -63,27 +101,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat > release-notes.md <<'EOF'
-          ## SensorInfo ${{ github.ref_name }}
-
-          新增 iOS 版本，支持传感器与定位采集、视频录制、本地数据和视频管理，以及简体中文和英语界面。Android 和 iOS 均支持视频预览、导出、分享和删除。
-
-          受 API 限制，iOS 暂不支持环境光、环境温度、周边 Wi-Fi 扫描及 GPS 卫星数量采集，后台采集也受系统限制。
-
-          Android APK 可直接安装。
-
-          iOS IPA 未签名，需自行签名后安装，具体步骤请参考所使用的签名工具说明。
-
-          ---
-
-          Adds an iOS version with sensor and location collection, video recording, local data and video management, and Simplified Chinese and English interface support. Both Android and iOS support video preview, export, sharing, and deletion.
-
-          Due to API limits, iOS does not currently support ambient light or temperature collection, nearby Wi-Fi scanning, or GPS satellite counts. Background recording is also subject to system limits.
-
-          The Android APK can be installed directly.
-
-          The iOS IPA is unsigned and must be self-signed before installation. See the documentation for your signing tool for the installation steps.
-          EOF
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a semantic version tag such as v1.1.1, got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          notes_file="release-notes/${GITHUB_REF_NAME}.md"
+          if [[ ! -f "$notes_file" ]]; then
+            echo "Release notes are missing: $notes_file" >&2
+            exit 1
+          fi
           gh release create "${GITHUB_REF_NAME}" dist/* \
+            --verify-tag \
             --title "SensorInfo ${GITHUB_REF_NAME}" \
-            --notes-file release-notes.md
+            --notes-file "$notes_file"

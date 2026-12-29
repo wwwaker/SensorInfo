@@ -672,7 +672,9 @@ public final class MainActivity extends Activity {
     private void setRunning(boolean running) {
         statusText.setText(running ? getString(R.string.recording) : getString(R.string.idle));
         statusText.setTextColor(running ? GREEN : TEXT);
-        detailText.setText(running ? getString(R.string.background_recording) : getString(R.string.stored_locally));
+        String unavailable = running ? SensorCaptureService.unavailableSources(this) : null;
+        detailText.setText(unavailable != null ? unavailable
+                : getString(running ? R.string.background_recording : R.string.stored_locally));
         styleButton(startButton, running ? SOFT : GREEN, running ? MUTED : Color.WHITE);
         styleButton(stopButton, running ? RED : SOFT, running ? Color.WHITE : MUTED);
         startButton.setEnabled(!running);

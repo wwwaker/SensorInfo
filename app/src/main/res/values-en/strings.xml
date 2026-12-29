@@ -7,7 +7,7 @@
     <string name="settings">Capture settings</string>
     <string name="app_settings">Settings</string>
     <string name="about">About SensorInfo</string>
-    <string name="version_label">Version v1.1</string>
+    <string name="version_label">Version v1.1.1</string>
     <string name="about_message">%1$s\n\n%2$s</string>
     <string name="idle">Ready</string>
     <string name="stored_locally">Files are stored on this device</string>
@@ -107,6 +107,8 @@
     <string name="row_count">Recording · %1$d rows written</string>
     <string name="export_error">Export failed: %1$s</string>
     <string name="start_failed">Capture failed to start: %1$s</string>
+    <string name="no_available_sources">None of the selected sources are available: %1$s</string>
+    <string name="unavailable_sources">Unavailable in this recording: %1$s</string>
     <string name="file_writing">%1$s · Recording</string>
     <string name="file_actions">Actions for %1$s, %2$s</string>
     <string name="gps_summary">Provider %1$s\n%2$s\nLat. %3$.7f\nLon. %4$.7f\nAltitude %5$.2f m\nAccuracy %6$.2f m\nBearing %7$.2f°\nSpeed %8$.2f m/s</string>

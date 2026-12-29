@@ -2,6 +2,27 @@ import XCTest
 @testable import SensorInfoCore
 
 final class SensorRowTests: XCTestCase {
+    func testPollingDoesNotReusePreviousSamples() {
+        var accelerationTime = SensorSampleTime()
+        var gravityTime = SensorSampleTime()
+        XCTAssertTrue(accelerationTime.accept(10))
+        XCTAssertFalse(accelerationTime.accept(10))
+        XCTAssertFalse(accelerationTime.accept(9.99))
+        XCTAssertFalse(accelerationTime.accept(.infinity))
+        XCTAssertTrue(gravityTime.accept(9.99))
+        XCTAssertTrue(accelerationTime.accept(10.02))
+    }
+
+    func testLocationOnlyRowLeavesSensorColumnsEmpty() {
+        let row = SensorRow(location: LocationReading(
+            latitude: 31.2, longitude: 121.5, altitude: nil, accuracy: 4.5, bearing: nil, speed: nil
+        ))
+        let fields = row.tsv(timestampMillis: 123).dropLast().split(separator: "\t")
+        XCTAssertEqual(fields.count, 33)
+        XCTAssertEqual(fields.dropFirst().prefix(26).compactMap { Double($0) }, Array(repeating: 0, count: 26))
+        XCTAssertEqual(fields.suffix(6).compactMap { Double($0) }, [31.2, 121.5, 0, 4.5, 0, 0])
+    }
+
     func testAndroidColumnOrderAndLineEnding() throws {
         let attitude = try XCTUnwrap(SensorAttitude(gravity: SIMD3(0, 3, 4), magnetic: SIMD3(-8, 0, 0)))
         let row = SensorRow(

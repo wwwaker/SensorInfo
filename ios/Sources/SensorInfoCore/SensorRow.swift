@@ -1,5 +1,15 @@
 import Foundation
 
+struct SensorSampleTime {
+    private var latest: TimeInterval?
+
+    mutating func accept(_ timestamp: TimeInterval) -> Bool {
+        guard timestamp.isFinite, latest.map({ timestamp > $0 }) ?? true else { return false }
+        latest = timestamp
+        return true
+    }
+}
+
 struct LocationReading {
     var latitude: Double
     var longitude: Double

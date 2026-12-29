@@ -153,10 +153,10 @@
             isa = XCBuildConfiguration;
             buildSettings = {
                 CODE_SIGN_STYLE = Automatic;
-                CURRENT_PROJECT_VERSION = 2;
+                CURRENT_PROJECT_VERSION = 3;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_FILE = SensorInfo/Info.plist;
-                MARKETING_VERSION = 1.1;
+                MARKETING_VERSION = 1.1.1;
                 PRODUCT_BUNDLE_IDENTIFIER = com.sensorinfo.ios;
                 PRODUCT_NAME = SensorInfo;
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -169,10 +169,10 @@
             isa = XCBuildConfiguration;
             buildSettings = {
                 CODE_SIGN_STYLE = Automatic;
-                CURRENT_PROJECT_VERSION = 2;
+                CURRENT_PROJECT_VERSION = 3;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_FILE = SensorInfo/Info.plist;
-                MARKETING_VERSION = 1.1;
+                MARKETING_VERSION = 1.1.1;
                 PRODUCT_BUNDLE_IDENTIFIER = com.sensorinfo.ios;
                 PRODUCT_NAME = SensorInfo;
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
