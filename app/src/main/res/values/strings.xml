@@ -103,6 +103,7 @@
     <string name="access_points">发现 %1$d 个接入点</string>
     <string name="satellite_count">可见卫星 %1$d</string>
     <string name="waiting_fix">等待定位 · %1$s</string>
+    <string name="gps_stale">已有 %1$d 秒未收到新定位 · %2$s</string>
     <string name="row_count">正在采集 · 已写入 %1$d 条记录</string>
     <string name="export_error">导出失败：%1$s</string>
     <string name="start_failed">采集启动失败：%1$s</string>
@@ -112,9 +113,9 @@
     <string name="gps_landscape_summary">提供方 %1$s · %2$s\n纬度 %3$.7f\n经度 %4$.7f\n高度 %5$.2f m · 精度 %6$.2f m\n方向 %7$.2f° · 速度 %8$.2f m/s</string>
     <string name="battery_summary">电量 %1$s\n温度 %2$s\n电压 %3$s\n状态 %4$s\n健康 %5$s\n技术 %6$s</string>
     <string name="capture_info_body">运动与姿态：加速度、陀螺仪、磁场、重力、方向和旋转矩阵\n\n环境：气压、光照和环境温度\n\n空间与网络：GPS 定位、卫星状态和周边 Wi‑Fi\n\n环境温度、卫星状态和电池详情可在采集终端查看。</string>
-    <string name="capture_rate">采集频率</string>
-    <string name="capture_rate_title">采集频率 · 下次生效</string>
-    <string name="capture_rate_help">默认逐回调写入。固定频率按间隔合并新收到的读数，Wi‑Fi 扫描间隔保持独立。</string>
+    <string name="capture_rate">传感器写入频率</string>
+    <string name="capture_rate_title">传感器写入频率 · 下次生效</string>
+    <string name="capture_rate_help">定频模式每个周期最多写入一行，只有收到新传感器读数才写入。GPS 按新定位写入，Wi‑Fi 按独立间隔扫描。</string>
     <string name="rate_callback">逐回调（兼容）</string>
     <string name="rate_hz">%1$d Hz</string>
     <string name="preview">预览</string>

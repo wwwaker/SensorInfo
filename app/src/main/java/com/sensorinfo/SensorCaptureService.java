@@ -31,6 +31,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 
 import java.io.BufferedWriter;
@@ -40,6 +41,7 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.EnumSet;
 import java.util.List;
@@ -60,9 +62,12 @@ public final class SensorCaptureService extends Service implements SensorEventLi
     private static final String CHANNEL_ID = "sensor_capture";
     private static final int NOTIFICATION_ID = 1;
     private static final long WIFI_SCAN_INTERVAL_MS = 30_000L;
+    private static final long LOCATION_INTERVAL_MS = 1_000L;
+    private static final long LOCATION_STALE_MS = 10_000L;
 
     private final SensorFrame frame = new SensorFrame();
     private final SensorFrame pendingFrame = new SensorFrame();
+    private final SensorFrame locationFrame = new SensorFrame();
     private final EnumSet<CaptureOptions> options = EnumSet.noneOf(CaptureOptions.class);
     private static volatile SensorCaptureService activeCapture;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -75,17 +80,18 @@ public final class SensorCaptureService extends Service implements SensorEventLi
     private LocationManager locationManager;
     private WifiManager wifiManager;
     private HandlerThread sensorThread;
+    private PowerManager.WakeLock captureWakeLock;
     private ScheduledExecutorService wifiExecutor;
     private BufferedWriter sensorWriter;
     private BufferedWriter wifiWriter;
     private File sensorFile;
     private File wifiFile;
     private boolean firstWifiResult = true;
-    private boolean hasSensorCallbacks;
+    private boolean hasLoggedSensors;
     private CaptureRate captureRate = CaptureRate.CALLBACK;
     private boolean pendingReadings;
     private boolean wifiReceiverRegistered;
-    private boolean locationUpdatesRegistered;
+    private volatile boolean locationUpdatesRegistered;
     private boolean satelliteCallbackRegistered;
     private boolean foreground;
     private volatile long sensorRows;
@@ -93,6 +99,7 @@ public final class SensorCaptureService extends Service implements SensorEventLi
     private volatile boolean hasAttitude;
     private volatile Float temperature;
     private volatile Location lastLocation;
+    private long latestFixNanos;
     private volatile int satellites = -1;
     private volatile WifiSummary wifiSummary = new WifiSummary(R.string.waiting_wifi);
 
@@ -169,10 +176,12 @@ public final class SensorCaptureService extends Service implements SensorEventLi
 
     private String locationSummary(Context context) {
         if (!hasFineLocation()) return context.getString(R.string.precise_missing);
-        if (!canUseGps()) return context.getString(R.string.gps_unavailable);
+        if (!locationUpdatesRegistered || !canUseGps()) return context.getString(R.string.gps_unavailable);
         String satelliteCount = satellites < 0 ? context.getString(R.string.waiting_satellites) : context.getString(R.string.satellite_count, satellites);
         Location fix = lastLocation;
         if (fix == null) return context.getString(R.string.waiting_fix, satelliteCount);
+        long ageMs = TimeUnit.NANOSECONDS.toMillis(SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos());
+        if (ageMs >= LOCATION_STALE_MS) return context.getString(R.string.gps_stale, ageMs / 1_000L, satelliteCount);
         int summary = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
                 ? R.string.gps_landscape_summary : R.string.gps_summary;
         return context.getString(summary,
@@ -213,16 +222,25 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         @Override
         public void onLocationChanged(Location location) {
             synchronized (writerLock) {
-                pendingFrame.setLocation(location);
+                long fixNanos = location.getElapsedRealtimeNanos();
+                if (activeCapture != SensorCaptureService.this || sensorWriter == null
+                        || fixNanos <= latestFixNanos) return;
+                latestFixNanos = fixNanos;
                 lastLocation = location;
-                if (captureRate != CaptureRate.CALLBACK) pendingReadings = true;
-                else if (!hasSensorCallbacks && sensorWriter != null) writeSensorRow(System.currentTimeMillis());
+                frame.setLocation(location);
+                pendingFrame.setLocation(location);
+                locationFrame.setLocation(location);
+                // Preserve TSV time ordering by using arrival time, as with sensor callbacks.
+                writeSensorRow(locationFrame, System.currentTimeMillis());
             }
         }
 
         @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
         @Override public void onProviderEnabled(String provider) { }
-        @Override public void onProviderDisabled(String provider) { }
+        @Override public void onProviderDisabled(String provider) {
+            lastLocation = null;
+            satellites = -1;
+        }
     };
 
     @Override
@@ -242,13 +260,15 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         }
         if (foreground) return START_NOT_STICKY;
         SharedPreferences preferences = CaptureOptions.preferences(this);
+        options.clear();
         for (CaptureOptions option : CaptureOptions.values()) {
             if (option.enabled(preferences)) options.add(option);
         }
         try {
-            if (Build.VERSION.SDK_INT >= 34) {
-                int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
-                if (options.contains(CaptureOptions.GPS) && canUseGps()) {
+            boolean gpsAvailable = options.contains(CaptureOptions.GPS) && canUseGps();
+            if (Build.VERSION.SDK_INT >= 29) {
+                int type = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
+                if (gpsAvailable) {
                     type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
                 }
                 startForeground(NOTIFICATION_ID, createNotification(), type);
@@ -256,16 +276,31 @@ public final class SensorCaptureService extends Service implements SensorEventLi
                 startForeground(NOTIFICATION_ID, createNotification());
             }
             foreground = true;
-            startCapture();
+            startCapture(gpsAvailable);
         } catch (Exception exception) {
+            releaseCapture();
             broadcastStatus(localized(R.string.start_failed, exception.getMessage()), null);
             stopSelf();
         }
         return START_NOT_STICKY;
     }
 
-    private void startCapture() throws Exception {
+    private void startCapture(boolean gpsAvailable) throws Exception {
         if (sensorThread != null) return;
+        frame.clear();
+        pendingFrame.clear();
+        locationFrame.clear();
+        Arrays.fill(gravity, 0);
+        Arrays.fill(magnetic, 0);
+        latestFixNanos = SystemClock.elapsedRealtimeNanos();
+        temperature = null;
+        receivedTypes = 0;
+        hasAttitude = false;
+        hasLoggedSensors = false;
+        pendingReadings = false;
+        lastLocation = null;
+        satellites = -1;
+        sensorRows = 0;
         captureRate = CaptureRate.selected(this);
         File directory = captureDirectory(this);
         if (!directory.exists() && !directory.mkdirs()) {
@@ -275,12 +310,16 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         String session = new SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(now);
         boolean recordsSensorData = false;
         for (CaptureOptions option : options) {
-            if (option != CaptureOptions.WIFI && option != CaptureOptions.ATTITUDE) {
+            if (option != CaptureOptions.WIFI && option != CaptureOptions.TEMPERATURE
+                    && (option != CaptureOptions.GPS || gpsAvailable)) {
                 recordsSensorData = true;
                 break;
             }
         }
         boolean recordsWifiData = options.contains(CaptureOptions.WIFI);
+        if (!recordsSensorData && !recordsWifiData && !options.contains(CaptureOptions.TEMPERATURE)) {
+            throw new IllegalStateException(localized(hasFineLocation() ? R.string.gps_unavailable : R.string.precise_missing));
+        }
         File sensorCandidate = new File(directory, session + "_SensorInfo.txt");
         File wifiCandidate = new File(directory, session + "_APInfo.txt");
         if (sensorCandidate.exists() || wifiCandidate.exists()) {
@@ -297,8 +336,13 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         activeCapture = this;
         Handler handler = new Handler(sensorThread.getLooper());
         registerSensors(handler);
-        if (captureRate != CaptureRate.CALLBACK) startTimedWrites(handler, captureRate.intervalMs());
-        if (options.contains(CaptureOptions.GPS)) registerLocation();
+        if (hasLoggedSensors) {
+            PowerManager powerManager = getSystemService(PowerManager.class);
+            captureWakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SensorInfo:Capture");
+            captureWakeLock.acquire();
+            if (captureRate != CaptureRate.CALLBACK) startTimedWrites(handler, captureRate.intervalMs());
+        }
+        if (gpsAvailable) registerLocation(handler);
         if (options.contains(CaptureOptions.WIFI)) {
             registerWifiReceiver();
             startWifiScanLoop();
@@ -327,21 +371,42 @@ public final class SensorCaptureService extends Service implements SensorEventLi
     }
 
     private void registerSensor(CaptureOptions option, int type, Handler handler) {
-        if (!options.contains(option)) return;
+        boolean attitudeDependency = options.contains(CaptureOptions.ATTITUDE)
+                && (option == CaptureOptions.MAGNETIC || option == CaptureOptions.GRAVITY);
+        if (!options.contains(option) && !attitudeDependency) return;
         Sensor sensor = sensorManager.getDefaultSensor(type);
-        if (sensor != null && sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME, handler)) {
-            hasSensorCallbacks = true;
+        if (sensor != null && sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME, handler)
+                && option != CaptureOptions.TEMPERATURE) {
+            hasLoggedSensors = true;
         }
     }
 
     @SuppressWarnings("deprecation")
-    private void registerLocation() {
-        if (!canUseGps()) return;
+    private void registerLocation(Handler handler) {
+        boolean registered = false;
         try {
-            Location last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            if (last != null) locationListener.onLocationChanged(last);
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0.0f, locationListener);
-            locationUpdatesRegistered = true;
+            if (isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, LOCATION_INTERVAL_MS,
+                        0.0f, locationListener, handler.getLooper());
+                registered = true;
+            }
+            if (isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, LOCATION_INTERVAL_MS,
+                        0.0f, locationListener, handler.getLooper());
+                registered = true;
+            }
+        } catch (IllegalArgumentException | SecurityException ignored) {
+            // Try the other provider below if one provider is unavailable.
+        }
+        if (!registered) return;
+        locationUpdatesRegistered = true;
+        for (String provider : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+            try {
+                Location last = locationManager.getLastKnownLocation(provider);
+                if (last != null) locationListener.onLocationChanged(last);
+            } catch (SecurityException ignored) { }
+        }
+        try {
             satelliteCallbackRegistered = Build.VERSION.SDK_INT >= 24
                     ? locationManager.registerGnssStatusCallback(gnssCallback, mainHandler)
                     : locationManager.addGpsStatusListener(gpsListener);
@@ -421,7 +486,16 @@ public final class SensorCaptureService extends Service implements SensorEventLi
 
     private boolean canUseGps() {
         return hasFineLocation() && locationManager != null
-                && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
+                && (isProviderEnabled(LocationManager.GPS_PROVIDER)
+                || isProviderEnabled(LocationManager.NETWORK_PROVIDER));
+    }
+
+    private boolean isProviderEnabled(String provider) {
+        try {
+            return locationManager != null && locationManager.isProviderEnabled(provider);
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
     }
 
     private static int channelForFrequency(int frequencyMhz) {
@@ -437,16 +511,20 @@ public final class SensorCaptureService extends Service implements SensorEventLi
 
     @Override
     public void onSensorChanged(SensorEvent event) {
-        long timestamp = System.currentTimeMillis();
+        if (activeCapture != this) return;
+        if (event.sensor.getType() == Sensor.TYPE_AMBIENT_TEMPERATURE) {
+            temperature = event.values[0]; // Live only; the 33-column TSV has no temperature field.
+            return;
+        }
         synchronized (writerLock) {
-            if (sensorWriter == null) return;
+            if (activeCapture != this || sensorWriter == null) return;
             updateFrames(event);
             if (captureRate != CaptureRate.CALLBACK) {
                 pendingReadings = true;
                 return;
             }
             // CSensorInfo 1.1 writes the pending values on each sensor callback and resets them.
-            writeSensorRowWithAttitude(timestamp);
+            writeSensorRowWithAttitude(System.currentTimeMillis());
         }
     }
 
@@ -467,22 +545,21 @@ public final class SensorCaptureService extends Service implements SensorEventLi
     }
 
     private void writeSensorRowWithAttitude(long timestamp) {
-        if (options.contains(CaptureOptions.ATTITUDE)) {
-            SensorManager.getRotationMatrix(pendingFrame.rotation, null, pendingFrame.gravity, pendingFrame.magnetic);
-            SensorManager.getOrientation(pendingFrame.rotation, pendingFrame.orientation);
-            toDegrees(pendingFrame.orientation);
+        if (hasAttitude) {
+            pendingFrame.setVector(pendingFrame.rotation, rotation);
+            pendingFrame.setVector(pendingFrame.orientation, orientation);
         }
-        writeSensorRow(timestamp);
+        writeSensorRow(pendingFrame, timestamp);
+        pendingFrame.clear();
+        pendingReadings = false;
     }
 
-    private void writeSensorRow(long timestamp) {
+    private void writeSensorRow(SensorFrame row, long timestamp) {
         try {
-            sensorWriter.write(pendingFrame.toTsv(timestamp));
+            sensorWriter.write(row.toTsv(timestamp));
             sensorWriter.write("\r\n");
             sensorWriter.flush();
             sensorRows++;
-            pendingFrame.clear();
-            pendingReadings = false;
         } catch (IOException exception) {
             closeWriter(sensorWriter);
             sensorWriter = null;
@@ -493,7 +570,9 @@ public final class SensorCaptureService extends Service implements SensorEventLi
     }
 
     private void updateFrames(SensorEvent event) {
-        switch (event.sensor.getType()) {
+        int type = event.sensor.getType();
+        boolean showRawReading = true;
+        switch (type) {
             case Sensor.TYPE_ACCELEROMETER:
                 frame.setVector(frame.acceleration, event.values);
                 pendingFrame.setVector(pendingFrame.acceleration, event.values);
@@ -504,13 +583,19 @@ public final class SensorCaptureService extends Service implements SensorEventLi
                 break;
             case Sensor.TYPE_MAGNETIC_FIELD:
                 System.arraycopy(event.values, 0, magnetic, 0, 3);
-                frame.setVector(frame.magnetic, event.values);
-                pendingFrame.setVector(pendingFrame.magnetic, event.values);
+                showRawReading = options.contains(CaptureOptions.MAGNETIC);
+                if (showRawReading) {
+                    frame.setVector(frame.magnetic, event.values);
+                    pendingFrame.setVector(pendingFrame.magnetic, event.values);
+                }
                 break;
             case Sensor.TYPE_GRAVITY:
                 System.arraycopy(event.values, 0, gravity, 0, 3);
-                frame.setVector(frame.gravity, event.values);
-                pendingFrame.setVector(pendingFrame.gravity, event.values);
+                showRawReading = options.contains(CaptureOptions.GRAVITY);
+                if (showRawReading) {
+                    frame.setVector(frame.gravity, event.values);
+                    pendingFrame.setVector(pendingFrame.gravity, event.values);
+                }
                 break;
             case Sensor.TYPE_PRESSURE:
                 frame.setPressure(event.values[0]);
@@ -520,13 +605,11 @@ public final class SensorCaptureService extends Service implements SensorEventLi
                 frame.setLight(event.values[0]);
                 pendingFrame.setLight(event.values[0]);
                 break;
-            case Sensor.TYPE_AMBIENT_TEMPERATURE:
-                temperature = event.values[0];
-                break;
             default:
                 break;
         }
-        if (options.contains(CaptureOptions.ATTITUDE)
+        if ((type == Sensor.TYPE_GRAVITY || type == Sensor.TYPE_MAGNETIC_FIELD)
+                && options.contains(CaptureOptions.ATTITUDE)
                 && SensorManager.getRotationMatrix(rotation, null, gravity, magnetic)) {
             SensorManager.getOrientation(rotation, orientation);
             toDegrees(orientation);
@@ -534,7 +617,7 @@ public final class SensorCaptureService extends Service implements SensorEventLi
             frame.setVector(frame.rotation, rotation);
             hasAttitude = true;
         }
-        receivedTypes |= 1 << event.sensor.getType();
+        if (showRawReading) receivedTypes |= 1 << type;
     }
 
     private static void toDegrees(float[] angles) {
@@ -563,10 +646,6 @@ public final class SensorCaptureService extends Service implements SensorEventLi
             wifiExecutor = null;
         }
         if (sensorManager != null) sensorManager.unregisterListener(this);
-        if (sensorThread != null) {
-            sensorThread.quit();
-            sensorThread = null;
-        }
         if (satelliteCallbackRegistered) {
             if (Build.VERSION.SDK_INT >= 24) locationManager.unregisterGnssStatusCallback(gnssCallback);
             else locationManager.removeGpsStatusListener(gpsListener);
@@ -575,6 +654,10 @@ public final class SensorCaptureService extends Service implements SensorEventLi
         if (locationUpdatesRegistered && locationManager != null) {
             locationManager.removeUpdates(locationListener);
             locationUpdatesRegistered = false;
+        }
+        if (sensorThread != null) {
+            sensorThread.quit();
+            sensorThread = null;
         }
         if (wifiReceiverRegistered) {
             unregisterReceiver(wifiReceiver);
@@ -586,6 +669,10 @@ public final class SensorCaptureService extends Service implements SensorEventLi
             }
             closeWriter(sensorWriter);
             sensorWriter = null;
+        }
+        if (captureWakeLock != null) {
+            if (captureWakeLock.isHeld()) captureWakeLock.release();
+            captureWakeLock = null;
         }
         closeWriter(wifiWriter);
         wifiWriter = null;

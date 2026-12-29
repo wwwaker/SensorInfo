@@ -103,6 +103,7 @@
     <string name="access_points">Access points found: %1$d</string>
     <string name="satellite_count">Visible satellites: %1$d</string>
     <string name="waiting_fix">Waiting for a fix · %1$s</string>
+    <string name="gps_stale">No new fix for %1$d s · %2$s</string>
     <string name="row_count">Recording · %1$d rows written</string>
     <string name="export_error">Export failed: %1$s</string>
     <string name="start_failed">Capture failed to start: %1$s</string>
@@ -112,9 +113,9 @@
     <string name="gps_landscape_summary">Provider %1$s · %2$s\nLat. %3$.7f\nLon. %4$.7f\nAltitude %5$.2f m · accuracy %6$.2f m\nBearing %7$.2f° · speed %8$.2f m/s</string>
     <string name="battery_summary">Charge %1$s\nTemp. %2$s\nVoltage %3$s\nStatus %4$s\nHealth %5$s\nTechnology %6$s</string>
     <string name="capture_info_body">Motion and attitude: acceleration, gyroscope, magnetic field, gravity, orientation and rotation matrix\n\nEnvironment: pressure, ambient light and temperature\n\nLocation and networks: GPS, satellite status and nearby Wi-Fi\n\nOpen Live readings for ambient temperature, satellite status and battery details.</string>
-    <string name="capture_rate">Capture rate</string>
-    <string name="capture_rate_title">Capture rate · Next session</string>
-    <string name="capture_rate_help">By default, each sensor callback writes a row. Fixed rates combine new readings per interval. Wi-Fi keeps its own scan interval.</string>
+    <string name="capture_rate">Sensor logging rate</string>
+    <string name="capture_rate_title">Sensor logging rate · Next session</string>
+    <string name="capture_rate_help">Fixed rates write up to one row per interval when new sensor readings arrive. GPS records new fixes and Wi-Fi scans on its own schedule.</string>
     <string name="rate_callback">Per event (legacy)</string>
     <string name="rate_hz">%1$d Hz</string>
     <string name="preview">Preview</string>

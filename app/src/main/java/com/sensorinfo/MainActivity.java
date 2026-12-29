@@ -317,7 +317,7 @@ public final class MainActivity extends Activity {
         SharedPreferences options = CaptureOptions.preferences(this);
         boolean hasCaptureSource = false;
         for (CaptureOptions option : CaptureOptions.values()) {
-            if (option != CaptureOptions.ATTITUDE && option.enabled(options)) hasCaptureSource = true;
+            if (option.enabled(options)) hasCaptureSource = true;
         }
         if (!hasCaptureSource) {
             showExportResult(getString(R.string.select_source));
